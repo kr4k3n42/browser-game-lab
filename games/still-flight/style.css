@@ -77,21 +77,23 @@ kbd.pressed{background:#91e9df;color:#06131a;box-shadow:0 0 16px #91e9df55}
   #helmet[data-wake="awake"]::before{animation:wake-fade 1.6s ease-out}
   @keyframes wake-fade{from{opacity:.65}to{opacity:0}}
 }
-#helmet.collision-warning::after{box-shadow:inset 0 0 95px 28px #c6aa55aa;animation:collision-caution 1.25s ease-in-out infinite}
+#helmet.collision-warning::after{--light:#c6aa55aa;box-shadow:inset 0 0 95px 28px var(--light);animation:collision-caution 1.25s ease-in-out infinite}
 /* A direct impact takes precedence over the sustained gravity alarm. */
 .gravity-warning #helmet:not(.hard-impact)::after{
-  box-shadow:inset 0 0 clamp(36px,10vmin,105px) 3vmin #e6a735b8;
+  --light:#e6a735b8;
+  box-shadow:inset 0 0 clamp(36px,10vmin,105px) 3vmin var(--light);
   animation:collision-caution 1.4s ease-in-out infinite;
 }
 .gravity-critical #helmet:not(.hard-impact)::after{
-  box-shadow:inset 0 0 clamp(44px,13vmin,125px) 4vmin #df2500db;
+  --light:#df2500db;
+  box-shadow:inset 0 0 clamp(44px,13vmin,125px) 4vmin var(--light);
   animation:gravity-pulse .86s ease-in-out infinite;
 }
 @keyframes gravity-pulse{0%,100%{opacity:.48}50%{opacity:.95}}
 @media(prefers-reduced-motion:reduce){
   .gravity-warning #helmet:not(.hard-impact)::after{animation:none;opacity:.65}
 }
-#helmet.hard-impact::after{box-shadow:inset 0 0 110px 40px #c41000cc;opacity:var(--impact-opacity,1)}
+#helmet.hard-impact::after{--light:#c41000cc;box-shadow:inset 0 0 110px 40px var(--light);opacity:var(--impact-opacity,1)}
 @keyframes collision-caution{0%,100%{opacity:.2}50%{opacity:.75}}
 @media(prefers-reduced-motion:reduce){#helmet.collision-warning::after{animation:none;opacity:.45}}
 #suit-reassurance{position:fixed;left:9%;top:36%;width:min(280px,30vw);padding:18px 20px;border:1px solid #91e9df88;border-radius:14px;background:transparent;color:#a3e7df;font:14px/1.65 system-ui;text-shadow:0 0 8px #43dacb66;pointer-events:none}
