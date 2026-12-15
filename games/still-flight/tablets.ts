@@ -1,14 +1,16 @@
-import { Mesh, Scene, ShaderMaterial, TransformNode, VertexData, type BaseTexture } from '@babylonjs/core';
+import { Color4, Mesh, Scene, ShaderMaterial, TransformNode, VertexData, type BaseTexture } from '@babylonjs/core';
 import { Part, graphite, rubber, ceramic, ivory, red, alloy } from './hardware.ts';
 
 // The instrument face uses actual screen geometry. The markings stay sharp
 // when the hand comes close to the visor or appears in a deck mirror.
 const center=.018, level=.063, half=.052, cut=.008;
+const unlit=new Color4(0,0,0,0);
 const glass=`
 precision highp float;
 varying vec2 xy;
 uniform sampler2D feed;
-uniform float cameraMode,reading,side;
+uniform float cameraMode,reading,side,power;
+uniform vec4 rimLight;
 float line(vec2 p,vec2 a,vec2 b){
   vec2 ab=b-a;
   float d=length(p-a-ab*clamp(dot(p-a,ab)/dot(ab,ab),0.,1.));
@@ -26,10 +28,7 @@ float digit(vec2 p,float value){
   if(n!=1.&&n!=4.&&n!=7.)d=max(d,line(p,vec2(-.09,-.20),vec2(.09,-.20)));
   return d;
 }
-void main(){
-  vec2 p=xy;
-  vec2 q=abs(p);
-  float edge=max(max(q.x,q.y),1.+.707107*(q.x+q.y-${(2-cut/half).toFixed(4)}));
+vec3 instrument(vec2 p,vec2 q,float edge){
   vec3 aqua=vec3(.51,.93,.95);
   vec3 col=vec3(.008,.028,.057);
   // Recessed glass with a fine inner border and four framing marks.
@@ -78,7 +77,19 @@ void main(){
     col+=aqua*(lcd+glyph+.84*bar);
     if(reading>=1000.)col+=vec3(1.,.44,.26)*line(p,vec2(.49,.26),vec2(.49,.43));
   }
-  col+=vec3(.065,.104,.136)*smoothstep(.26,1.12,p.y-p.x*.42);
+  return col;
+}
+void main(){
+  vec2 p=xy;
+  vec2 q=abs(p);
+  float edge=max(max(q.x,q.y),1.+.707107*(q.x+q.y-${(2-cut/half).toFixed(4)}));
+  // The safety light has its own power. Only the glass catches light at rest.
+  vec3 col=vec3(.009,.014,.023);
+  if(power>0.)col=mix(col,instrument(p,q,edge),power);
+  col+=vec3(.065,.104,.136)*smoothstep(.26,1.12,p.y-p.x*.42)*mix(.27,1.,power);
+  float rim=smoothstep(.865,.93,edge)*(1.-smoothstep(.97,1.,edge));
+  float glow=.38*smoothstep(.58,.94,edge);
+  col=mix(col,rimLight.rgb,min(1.,rimLight.a*(rim+glow)));
   gl_FragColor=vec4(col,1.);
 }`;
 
@@ -132,10 +143,12 @@ export function createTablet(scene:Scene,palm:TransformNode,side:number){
       varying vec2 xy;
       void main(){xy=position.xz/${half};gl_Position=worldViewProjection*vec4(position,1.);}`,
     fragmentSource:glass
-  },{attributes:['position'],uniforms:['worldViewProjection','cameraMode','reading','side'],samplers:['feed']});
+  },{attributes:['position'],uniforms:['worldViewProjection','cameraMode','reading','side','power','rimLight'],samplers:['feed']});
   screen.material=lcd;
   lcd.setFloat('side',side).setFloat('reading',0).setFloat('cameraMode',0);
-  function display(source:BaseTexture|null,value:number){
+  lcd.setFloat('power',0).setColor4('rimLight',unlit);
+  function display(source:BaseTexture|null,value:number,power:number,rimLight=unlit){
+    lcd.setFloat('power',power).setColor4('rimLight',rimLight);
     lcd.setFloat('reading',value).setFloat('cameraMode',source?1:0);
     if(source)lcd.setTexture('feed',source);
   }
