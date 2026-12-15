@@ -1,6 +1,6 @@
 import { Scene, ShaderMaterial, TransformNode, Vector3 } from '@babylonjs/core';
 import { createTablet, insetDisplay } from './tablets.ts';
-import { alloy, beacon, ceramic, graphite, ivory, navy, Part, red, rubber, seam } from './hardware.ts';
+import { alloy, beacon, ceramic, graphite, navy, Part, rubber, seam } from './hardware.ts';
 
 export function createGlove(scene:Scene,suit:TransformNode,finish:ShaderMaterial,side:number) {
   const hand=new TransformNode('hand',scene);
@@ -69,30 +69,15 @@ export function createGlove(scene:Scene,suit:TransformNode,finish:ShaderMaterial
   ] as const){
     wrist.drum(diameter,len,[0,0,z],color).rotation.x=Math.PI/2;
   }
-  // Wrist tracking window recessed into the gauntlet. Only the three
-  // individual segments illuminate as a gesture is made.
-  wrist.panel([.103,.045,.107],[0,.069,-.133],seam,.015);
-  wrist.panel([.1,.045,.105],[0,.072,-.132],ivory,.015);
-  wrist.panel([.067,.019,.061],[0,.094,-.137],graphite,.008);
-  wrist.panel([.052,.01,.039],[0,.102,-.136],rubber,.004);
-  wrist.panel([.046,.008,.033],[0,.105,-.136],red,.004);
   for(const edge of [-1,1]){
-    wrist.panel([.015,.026,.104],[edge*.055,.058,-.123],ceramic,.006);
-    wrist.drum(.008,.003,[edge*.036,.095,-.106],graphite,.008,8);
-    wrist.rivet([edge*.032,.073,-.187],.004);
-    wrist.panel([.012,.002,.051],[edge*.038,.095,-.138],alloy);
-    wrist.panel([.004,.002,.043],[edge*.038,.096,-.138],seam);
-    wrist.panel([.006,.017,.003],[edge*.021,.074,-.186],alloy).rotation.z=-edge*.33;
     for(let j=0;j<3;j++){
       wrist.panel([.004,.014,.005],[edge*.079,.007,-.093+j*.008],rubber);
     }
   }
-  wrist.panel([.021,.007,.003],[0,.071,-.186],rubber);
-  wrist.panel([.016,.004,.004],[0,.071,-.187],graphite);
-  wrist.panel([.028,.004,.003],[0,.095,-.097],seam);
-  wrist.join(hand,'pressure seals and wrist module');
+  wrist.join(hand,'wrist pressure seals');
+  // The sleeve owns the indicator's position. Gestures still drive its light.
   const light=new Part(scene,finish);
-  for(let j=0;j<3;j++)light.panel([.011,.004,.024],[(j-1)*.014,.11,-.136],beacon);
+  for(let j=0;j<3;j++)light.panel([.011,.024,.004],[(j-1)*.014,0,0],beacon);
   const active=light.join(hand,'gesture lights');
   let curl=0,pinch=0;
   function pose(dt:number,thrust:Vector3,turn:Vector3,braking:boolean,held:boolean){
@@ -115,5 +100,5 @@ export function createGlove(scene:Scene,suit:TransformNode,finish:ShaderMaterial
     tip.rotation.y=side*(.62+.62*Math.max(curl,pinch));
   }
   pose(0,Vector3.Zero(),Vector3.Zero(),false,false);
-  return {hand,pose,tablet:createTablet(scene,palm,side)};
+  return {hand,palm,indicator:active,pose,tablet:createTablet(scene,palm,side)};
 }

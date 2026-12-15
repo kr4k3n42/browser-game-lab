@@ -2,17 +2,37 @@
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Still — Flight Lab</title></head>
 <body><a class="lab-back" href="../../">← Game Lab</a><canvas id="flight" tabindex="-1" aria-label="Astronaut flight practice"></canvas>
 <button type="button" id="engage">Engage Manual Control</button>
-<button type="button" id="inspect" aria-controls="inspection">Inspect suit <span>V</span></button>
-<section id="inspection" aria-label="Astronaut suit inspection" hidden>
-  <header><strong>STILL</strong><span>EVA &nbsp;/&nbsp; 01</span></header>
-  <button type="button" data-close>Back to flight</button>
-  <nav aria-label="Suit views">
-    <button type="button" data-angle="0">Front</button>
-    <button type="button" data-angle="38">¾ View</button>
-    <button type="button" data-angle="90">Profile</button>
-    <button type="button" data-angle="180">Back</button>
-    <button type="button" data-zoom>Helmet</button>
-  </nav>
-  <small>Drag to rotate</small>
+<button type="button" id="inspect" aria-controls="inspection">Diagnostics <span>V</span></button>
+<section id="inspection" aria-label="Suit diagnostics" hidden>
+  <header>
+    <div class="diag-title">
+      <svg width="29" height="32" viewBox="0 0 30 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M15 2 27 9v14l-12 7-12-7V9Z M8 16l7-4 7 4M8 21l7-4 7 4"/>
+      </svg>
+      <div>Suit diagnostics<span>STILL &nbsp; / &nbsp; EVA 01</span></div>
+    </div>
+    <div class="diag-health">Systems nominal</div>
+    <button type="button" data-close>Back to flight</button>
+  </header>
+  <svg class="diag-leads" aria-hidden="true"></svg>
+  <div class="diag-list" role="group" aria-label="Select a system to view its location">
+    <button data-part="visor" data-view="0"><span>Visor visibility</span><b>100% · Clear</b></button>
+    <button data-part="telemetry" data-view="90" class="quiet"><span>Telemetry</span><b>No signals detected</b></button>
+    <button data-part="nozzles" data-view="180"><span>Thrust nozzles</span><b>Clear · Operational</b></button>
+    <button data-part="launchers" data-view="38"><span>Photon launchers</span><b>Fully charged</b></button>
+    <button data-part="seal" data-view="0"><span>Suit integrity</span><b>100% · No leaks</b></button>
+    <button data-part="gloves" data-view="-38"><span>Hand displays</span><b>Standby</b></button>
+  </div>
+  <footer>
+    <span class="diag-hint">↔ &nbsp; Drag to rotate</span>
+    <nav aria-label="Suit views">
+      <button type="button" data-angle="0">Front</button>
+      <button type="button" data-angle="38">¾ View</button>
+      <button type="button" data-angle="90">Profile</button>
+      <button type="button" data-angle="180">Back</button>
+      <button type="button" data-zoom>Helmet</button>
+    </nav>
+    <span class="diag-bearing" aria-hidden="true"></span>
+  </footer>
 </section>
-<div id="helmet"><div id="hud"><span>STILL / FLIGHT LAB</span><p id="telemetry"></p><p id="message" aria-live="polite"></p><div class="cross">＋</div><p id="gesture"></p></div></div><aside><h1>STILL</h1><p>Flight control prototype</p><div class="keyboard-footer"><div class="left-cluster"><kbd data-code="Tab" class="tab-key">TAB</kbd><div id="left-keys" class="key-grid"></div></div><div class="center-keys"><div id="action-name" aria-live="polite"> </div><div class="mouse-outline" aria-label="Hold either mouse button to look"><div class="mouse-left" data-code="MouseLeft"></div><div class="mouse-right" data-code="MouseRight"></div><div class="mouse-wheel"></div></div><kbd data-code="Space" class="space-key">SPACE</kbd></div><div class="right-keys"><kbd data-code="Enter" class="enter-key">ENTER ↵</kbd><div class="arrow-grid"><kbd data-code="ArrowUp" class="up-key">↑</kbd><kbd data-code="ArrowLeft">←</kbd><kbd data-code="ArrowDown">↓</kbd><kbd data-code="ArrowRight">→</kbd></div></div></div><div class="practice-actions"><button id="start" type="button">RESET PRACTICE</button></div><small>Keyboard + mouse required. Gesture poses are proposed mappings for future VR testing.</small></aside><script type="module" src="./main.ts"></script></body></html>
+<div id="helmet"><div id="hud"><span>STILL / FLIGHT LAB</span><p id="telemetry"></p><p id="message" aria-live="polite"></p><div class="cross">＋</div><p id="gesture"></p></div></div><aside><h1>STILL</h1><p>Flight control prototype</p><div class="keyboard-footer"><div class="left-cluster"><kbd data-code="Tab" class="tab-key">TAB</kbd><div id="left-keys" class="key-grid"></div></div><div class="center-keys"><div id="action-name" aria-live="polite"> </div><div class="mouse-outline" aria-label="Hold either mouse button to look"><div class="mouse-left" data-code="MouseLeft"></div><div class="mouse-right" data-code="MouseRight"></div><div class="mouse-wheel"></div></div><kbd data-code="Space" class="space-key">SPACE</kbd></div><div class="right-keys"><kbd data-code="Enter" class="enter-key">ENTER ↵</kbd><div class="arrow-grid"><kbd data-code="ArrowUp" class="up-key">↑</kbd><kbd data-code="ArrowLeft">←</kbd><kbd data-code="ArrowDown">↓</kbd><kbd data-code="ArrowRight">→</kbd></div></div></div><div class="practice-actions"><button id="start" type="button">RESET</button></div><small>Keyboard + mouse required. Gesture poses are proposed mappings for future VR testing.</small></aside><script type="module" src="./main.ts"></script></body></html>

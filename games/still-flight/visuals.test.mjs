@@ -88,8 +88,16 @@ for (const compact of [false,true]) {
     assert.ok(Math.abs(joint.rotation.x-neutral)<.01);
   }
 
-  const updateBody=createAstronautBody(scene,suit,finish,gloves.map(g=>g.hand));
+  const updateBody=createAstronautBody(scene,suit,finish,gloves);
   updateBody();
+  for(const {indicator,pose} of gloves){
+    assert.equal(indicator.parent.name,'gauntlet');
+    assert.ok(indicator.position.y>-.24&&indicator.position.y<-.15,'Gesture lights sit behind the cuff');
+    pose(.3,Vector3.Zero(),Vector3.Zero(),true,false);
+    assert.ok(indicator.isEnabled());
+    pose(.3,Vector3.Zero(),Vector3.Zero(),false,false);
+    assert.ok(!indicator.isEnabled());
+  }
   const chest=scene.getMeshByName('release and orientation marks');
   chest.computeWorldMatrix(true);
   assert.equal(chest.parent,updateBody.torso);
@@ -108,6 +116,18 @@ for (const compact of [false,true]) {
   const before=scene.meshes.length;
   const inspection=createInspectionScene(engine,atlas);
   const display=inspection.scene;
+  const palms=display.transformNodes.filter(n=>n.name==='glove');
+  assert.equal(palms.length,2);
+  for(const palm of palms){
+    palm.computeWorldMatrix(true);
+    const fore=display.meshes.find(m=>m.name==='gauntlet'&&m.position.x*palm.getAbsolutePosition().x>0);
+    fore.computeWorldMatrix(true);
+    const axis=fore.getDirection(Vector3.Down()).normalize();
+    const reach=palm.getAbsolutePosition().subtract(fore.getAbsolutePosition()).normalize();
+    assert.ok(Vector3.Dot(axis,reach)>.9999,'Palm center continues the forearm');
+    assert.ok(Vector3.Dot(axis,palm.getDirection(Vector3.Forward()).normalize())>.9999,'Wrist stays straight');
+    assert.ok(Vector3.Dot(fore.getDirection(Vector3.Forward()).normalize(),palm.getDirection(Vector3.Up()).normalize())>.9999,'Display and sleeve have the same roll');
+  }
   const mirror=display.getMeshByName('mirrored faceplate');
   assert.ok(mirror&&!mirror.material.needAlphaBlending());
   assert.equal(scene.getMeshByName('mirrored faceplate'),null);
@@ -123,7 +143,21 @@ for (const compact of [false,true]) {
   assert.deepEqual(stripe,redPixels(display.getMeshByName('release and orientation marks')));
   for(const angle of [0,.66,Math.PI/2,Math.PI]){
     inspection.render(angle,false);
+    const markers=['visor','telemetry','nozzles','launchers','seal','gloves'].map(key=>
+      inspection.project(key,['visor','launchers','seal'].includes(key),1280,720));
+    for(const {x,y,z} of markers){
+      assert.ok(x>0&&x<1280&&y>0&&y<720&&z>0&&z<1,'Diagnostic marker stays on screen');
+    }
+    if(angle===0){
+      const [visor,radio,nozzles,launcher,seal,glove]=markers;
+      assert.ok(visor.y<seal.y&&radio.y<glove.y&&nozzles.y<seal.y);
+      assert.ok(launcher.x>visor.x&&glove.x<visor.x,'Wrist callouts point to opposite arms');
+    }
     inspection.render(angle,true);
+    for(const part of ['visor','telemetry']){
+      const {x,y}=inspection.project(part,part==='visor',1280,720);
+      assert.ok(x>0&&x<1280&&y>0&&y<720,'Helmet markers stay inside the close view');
+    }
   }
   assert.equal(scene.meshes.length,before);
   assert.equal(scene.activeCamera.name,'eyes');

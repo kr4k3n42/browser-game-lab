@@ -66,7 +66,7 @@ export function createMobileControls(actions:{resume:()=>void;anchor:()=>void;re
     const release=(event:PointerEvent)=>{const wasGrab=state.grab;holds.delete(event.pointerId);refresh();if(wasGrab&&!state.grab)actions.release();};
     button.onpointerup=release;button.onpointercancel=release;button.onlostpointercapture=release;
   });
-  const suspend=()=>{if(!enabled)return;enabled=false;neutral=null;clear();status.textContent='Tilt paused · tap ENABLE TILT to resume.';};
+  const suspend=()=>{if(!enabled)return;enabled=false;neutral=null;clear();status.textContent='Tilt paused · tap RESUME.';};
   const checkOrientation=()=>{state.portrait=!landscape.matches;rotatePrompt.hidden=!state.portrait;if(state.portrait)suspend();};
   landscape.addEventListener('change',checkOrientation);checkOrientation();
   window.addEventListener('blur',suspend);document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();});
