@@ -1,4 +1,5 @@
 import { Scene, TransformNode, Vector3, Quaternion, type ShaderMaterial } from '@babylonjs/core';
+import type { createGlove } from './gloves.ts';
 import { Part, alloy, ceramic, graphite, ivory, navy, red, rubber, seam } from './hardware.ts';
 
 // Coordinates are suit-local. +Z is forward, origin at the eyes.
@@ -151,6 +152,7 @@ function makeLeg(scene:Scene,suit:TransformNode,finish:ShaderMaterial,s:number) 
   place(boot,ankle,extend(ankle),toe);
 }
 
+const switchY=-.195;
 // Model sleeves at a nominal length. Align them in suit space so a full
 // pitch or roll can never turn them inside out relative to the body.
 function makeSleeves(scene:Scene,suit:TransformNode,finish:ShaderMaterial,side:number) {
@@ -190,10 +192,12 @@ function makeSleeves(scene:Scene,suit:TransformNode,finish:ShaderMaterial,side:n
   fore.drum(.176,.019,[0,-.241,0],ivory,.181);
   fore.panel([.115,.16,.036],[0,-.16,.078],seam,.016);
   fore.panel([.11,.159,.034],[0,-.16,.081],ivory,.016);
-  fore.panel([.041,.014,.003],[0,-.205,.098],seam);
-  fore.panel([.035,.006,.004],[0,-.205,.098],rubber);
+  // Seat the tracking switch in the lower sleeve, clear of the wrist seal.
+  fore.panel([.066,.061,.014],[0,switchY,.101],graphite,.006);
+  fore.panel([.054,.044,.008],[0,switchY,.109],rubber,.004);
+  fore.panel([.046,.034,.006],[0,switchY,.114],red,.003);
   for(const s of [-1,1]){
-    fore.rivet([s*.036,-.189,.098],.0045);
+    fore.rivet([s*.042,switchY,.098],.0045);
     fore.panel([.002,.064,.002],[s*.034,-.142,.098],alloy).rotation.z=s*.115;
     upper.rivet([s*.038,-.183,.088],.005);
     upper.rivet([s*.051,-.092,.107],.005);
@@ -217,7 +221,7 @@ export function pilotEyeOffset(pitch:number) {
   return new Vector3(0,-.09*(1-Math.cos(angle)),.326*Math.sin(angle));
 }
 
-export function createAstronautBody(scene:Scene,suit:TransformNode,finish:ShaderMaterial,hands:TransformNode[],inspection=false){
+export function createAstronautBody(scene:Scene,suit:TransformNode,finish:ShaderMaterial,gloves:ReturnType<typeof createGlove>[],inspection=false){
   const armor=new Part(scene,finish);
   makeTorso(armor);
   const torso=armor.join(suit,'pressure suit');
@@ -226,20 +230,37 @@ export function createAstronautBody(scene:Scene,suit:TransformNode,finish:Shader
   const plate=armor.join(torso,'release and orientation marks');
   plate.position.set(0,-.385,.139);
   plate.rotation.x=-.083;
-  const arms=hands.map((hand,i)=>{
+  const arms=gloves.map(({hand,palm,indicator},i)=>{
     const side=i===0?-1:1;
     const shoulder=new Vector3(side*.233,-.319,0);
+    const {upper,fore}=makeSleeves(scene,suit,finish,side);
+    indicator.parent=fore;
+    indicator.position.set(0,switchY,.118);
     if(inspection){
+      // Glove +Z follows the forearm. Roll around this axis for a relaxed
+      // thumb-up pose without bending the wrist to aim the flight displays.
+      const elbow=new Vector3(side*.39,-.59,.147);
+      const wrist=new Vector3(side*.314,-.50+.025*side,.436);
+      const axis=wrist.subtract(elbow).normalize();
+      const align=Quaternion.FromUnitVectorsToRef(Vector3.Forward(),axis,Quaternion.Identity());
+      const grip=align.multiply(Quaternion.RotationAxis(Vector3.Forward(),-side*.46));
       hand.scaling.setAll(.78);
-      hand.rotation.set(.27,-side*.27,side*.22);
-      hand.position.set(side*.293,-.46+.025*side,.54);
+      hand.rotationQuaternion=grip;
+      hand.position.copyFrom(wrist).addInPlace(axis.scale(.133*hand.scaling.z));
+      palm.rotation.setAll(0);
+      palm.position.set(0,0,.028);
+      connect(upper,shoulder,elbow,.345);
+      // Sleeve -Y and glove +Z are the same axis in this pose.
+      fore.position.copyFrom(elbow);
+      fore.scaling.y=Vector3.Distance(elbow,wrist)/.311;
+      fore.rotationQuaternion=grip.multiply(Quaternion.RotationAxis(Vector3.Right(),-Math.PI/2));
     }
-    return {side,hand,shoulder,...makeSleeves(scene,suit,finish,side)};
+    return {side,hand,shoulder,upper,fore};
   });
   const update=()=>arms.forEach(({side,hand,shoulder,upper,fore})=>{
+    if(inspection)return;
     const wrist=new Vector3(0,0,-.133*hand.scaling.z).applyRotationQuaternion(Quaternion.FromEulerVector(hand.rotation)).addInPlace(hand.position);
-    const elbow=inspection?new Vector3(side*.39,-.59,.147):
-      Vector3.Center(shoulder,wrist).addInPlaceFromFloats(side*.16,-.17,-.03);
+    const elbow=Vector3.Center(shoulder,wrist).addInPlaceFromFloats(side*.16,-.17,-.03);
     connect(upper,shoulder,elbow,.345);
     connect(fore,elbow,wrist,.311);
   });

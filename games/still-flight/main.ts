@@ -396,7 +396,7 @@ function collideCargo(){
 }
 const suit=new TransformNode('suit',scene);
 const hands=[-1,1].map(side=>createGlove(scene,suit,finish,side));
-const updateBody=createAstronautBody(scene,suit,finish,hands.map(h=>h.hand));
+const updateBody=createAstronautBody(scene,suit,finish,hands);
 inkSuit(scene,suit);
 const optics=createReflections(scene,camera,suit,hands,atlas,finish,sunDirection,compact,cargo.map(c=>c.root));
 const reassurance=document.createElement('div');reassurance.id='suit-reassurance';reassurance.hidden=true;
@@ -537,12 +537,15 @@ const inspection=createInspection(engine,atlas,canvas,()=>{
   looking=false;
   diagnostics=false;
 });
+function setPaused(value:boolean){
+  paused=value;
+  button.textContent=paused?'RESUME':'RESET';
+}
 function startPractice(){
   clearPlanetDebris();
   active=true;
-  paused=false;
+  setPaused(false);
   document.body.classList.add('running');
-  button.textContent='RESET PRACTICE';
   reset();
   flightTutorial.start();
   suitCommentary.reset();
@@ -563,17 +566,16 @@ document.querySelector<HTMLButtonElement>('#engage')!.onclick=()=>{
 };
 button.onclick=()=>{
   if(!active)return;
-  if(paused&&!compact){
-    paused=false;
-    button.textContent='RESET PRACTICE';
-  }else startPractice();
+  if(!paused){startPractice();return;}
+  if(mobileControls.state.portrait)return;
+  setPaused(false);
+  void mobileControls.enableTilt?.();
 };
-window.addEventListener('keydown',e=>{if(!active)return;if(['Space','Enter','NumpadEnter','ControlLeft','ControlRight','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'&&!e.repeat){paused=!paused;clear();button.textContent=paused?'RESUME (ESC)':'RESET PRACTICE';}if(paused)return;if(e.code==='Tab')diagnostics=true;if(e.code==='Space'&&!e.repeat)grab();if((e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat){if(latched)releaseGrip();else{if(held<0)grab();if(held>=0){latched=true;message.textContent='Anchor latched. Enter detaches; Space can be released.';}}}keys.add(e.code);});
+window.addEventListener('keydown',e=>{if(!active)return;if(['Space','Enter','NumpadEnter','ControlLeft','ControlRight','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'&&!e.repeat){setPaused(!paused);clear();}if(paused)return;if(e.code==='Tab')diagnostics=true;if(e.code==='Space'&&!e.repeat)grab();if((e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat){if(latched)releaseGrip();else{if(held<0)grab();if(held>=0){latched=true;message.textContent='Anchor latched. Enter detaches; Space can be released.';}}}keys.add(e.code);});
 window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Tab')diagnostics=false;if(e.code==='Space'&&held>=0&&!latched)releaseGrip();});
 function suspendFlight(){
   if(!active)return;
-  clear();paused=true;
-  if(!compact)button.textContent='RESUME (ESC)';
+  clear();setPaused(true);
 }
 window.addEventListener('blur',suspendFlight);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendFlight();});
@@ -643,7 +645,7 @@ canvas.addEventListener('pointerdown',event=>{
   switchTablet(index);
 },true);
 const mobileControls=createMobileControls({
-  resume:()=>{if(active){paused=false;button.textContent='RESET PRACTICE';}},
+  resume:()=>{if(active)setPaused(false);},
   anchor:()=>{if(!active||paused)return;if(latched)releaseGrip();else{if(held<0)grab();if(held>=0)latched=true;}},
   release:()=>{if(held>=0&&!latched)releaseGrip();}
 });
@@ -717,13 +719,13 @@ function arrive(where:Region){
 }
 
 engine.runRenderLoop(()=>{
-inspection.render(!active||paused,active);
+inspection.render(!active||paused,active,wristRockets.charging,optics.screens);
 if(inspection.open)return;
 const dt=Math.min(engine.getDeltaTime()/1000,.04);
 let thrust=Vector3.Zero(),turn=Vector3.Zero();
 mobileControls.update();
 const mobile=mobileControls.state;
-if(mobile.portrait&&active&&!paused){paused=true;clear();}
+if(mobile.portrait&&active&&!paused)suspendFlight();
 const braking=active&&!paused&&(keys.has('KeyS')||mobile.brake);
 if(active&&!paused){
   if((keys.has('Space')||mobile.grab)&&held<0&&cargo.some(withinReach))grab();

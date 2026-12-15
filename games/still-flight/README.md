@@ -10,7 +10,7 @@ Free-flight body contact uses overlapping samples at the helmet, torso, legs, an
 
 ## Flight controls
 
-The red visor alarm and the computer’s questions continue until you select **Engage Manual Control**. The visor pulses green twice as you take control and the flight lesson begins. With reduced motion enabled, the warning is steady and the green light fades once. On mobile, hold the phone sideways and allow motion access when prompted. Complete or skip the lesson for free flight. Use **Reset Practice** to restore the planets and start over.
+The red visor alarm and the computer’s questions continue until you select **Engage Manual Control**. The visor pulses green twice as you take control and the flight lesson begins. With reduced motion enabled, the warning is steady and the green light fades once. On mobile, hold the phone sideways and allow motion access when prompted. Complete or skip the lesson for free flight. When paused, **RESUME** continues your flight. Use **RESET** during flight to restore the planets and start over.
 
 | Input | Flight action |
 | --- | --- |
@@ -27,7 +27,9 @@ The red visor alarm and the computer’s questions continue until you select **E
 | V | Open or close suit inspection |
 | Esc | Close inspection, otherwise pause or resume |
 
-Choose **Inspect suit** before starting or while paused. V also works mid-flight. Drag or use the left and right arrows to rotate. Select **Helmet** for a close view and **Full suit** to zoom back out. Flight and lesson progress freeze while the suit is on display.
+Choose **Diagnostics** before starting or while paused. V also works mid-flight. Drag or use the left and right arrows to rotate. Select a system to turn the suit toward its hardware. Dashed lines lead to the far side of the suit. Select **Helmet** for a close view and **Full suit** to zoom back out. Flight and lesson progress freeze while the suit is on display.
+
+The diagnostic screen reports the photon launchers’ charge state and the current hand display mode. The suit starts sealed with clear optics and operational thrust nozzles. These readings are fixed until the game models damage. Telemetry reports no external signals in deep space.
 
 Thrust follows the suit. Releasing a key ends thrust. Gravity and collisions can still change your velocity. The hand poses are animated input feedback. VR tracking, a story mission, and orbital gravity are outside this practice build.
 
@@ -39,7 +41,7 @@ A pulsing amber visor and a priority suit message warn of a significant inward p
 
 The suit reports observations and ranges without labeling destinations. The Interstice still connects all three systems. On arrival the suit levels and comes to rest. Crossing during the lesson ends it and starts free flight.
 
-Platforms, stray rocks, and planet fragments can drift through independently. A platform sent ahead can be found, grabbed, and taken to another system. Enter while gripping or latched to travel together. Objects left behind retain their state for the session. Reset Practice restores the starting sky, all three platforms, and the original planets. Planets stay in their home systems. Passing through a horizon separates linked rings.
+Platforms, stray rocks, and planet fragments can drift through independently. A platform sent ahead can be found, grabbed, and taken to another system. Enter while gripping or latched to travel together. Objects left behind retain their state for the session. RESET restores the starting sky, all three platforms, and the original planets. Planets stay in their home systems. Passing through a horizon separates linked rings.
 
 `passage.ts` handles the local gravitational pull and transfers. `crossroads.ts` keeps track of planet visibility, destruction, and loose material. `horizons.ts` draws the rotating accretion streams, curved secondary images, and shadow or luminous core from each camera's viewpoint. Gravity and lensing are stylized for play.
 

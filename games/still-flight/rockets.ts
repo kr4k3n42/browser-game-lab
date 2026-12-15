@@ -128,5 +128,5 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
       if(nearest<Infinity||shot.age>15){shot.mesh.dispose();shot.glow.dispose();shots.splice(i,1);}
     }
   });
-  return {reset,clearTransient};
+  return {reset,clearTransient,get charging(){return cooldown>0;}};
 }
