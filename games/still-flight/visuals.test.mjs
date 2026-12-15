@@ -1,0 +1,275 @@
+// Run with node --experimental-strip-types games/still-flight/visuals.test.mjs
+import assert from 'node:assert/strict';
+import { FreeCamera, Matrix, MeshBuilder, NullEngine, Quaternion, Ray, Scene, TransformNode, Vector3 } from '@babylonjs/core';
+import { createNoiseAtlas } from './surface.ts';
+import { createSky } from './sky.ts';
+import { createAstronautBody, maxLookDown, pilotEyeOffset } from './body.ts';
+import { createInspectionScene } from './inspection.ts';
+import { createCrossroads } from './crossroads.ts';
+import { attraction, entrance, exits, systems } from './passage.ts';
+import { createReflections, placeMirrorCamera } from './reflections.ts';
+import { rimRadius, deckTop, deckHeight, artifactContact } from './collision.ts';
+import { createGlove } from './gloves.ts';
+import { createFinish, createStation } from './hardware.ts';
+import { createPlanetSystem, updatePlanetRotation } from './planets.ts';
+import { createFlightEffects } from './effects.ts';
+
+for (const compact of [false,true]) {
+  const engine=new NullEngine();
+  const scene=new Scene(engine);
+  new FreeCamera('eyes',Vector3.Zero(),scene);
+  const sun=new Vector3(-.54,.82,-.16).normalize();
+  const atlas=createNoiseAtlas(scene,compact);
+  assert.equal(atlas.getSize().width,compact?256:512);
+  const sky=createSky(scene,sun,atlas,compact);
+  assert.equal(sky.getChildMeshes().length,2);
+  const stars=scene.getMeshByName('stellar landmarks');
+  assert.equal(stars.getTotalVertices(),(compact?4612:10212)*4);
+
+  const worlds=createPlanetSystem(scene,MeshBuilder.CreateSphere('ocean',{diameter:100},scene),atlas,sun,compact);
+  assert.equal(worlds.length,5);
+  assert.equal(worlds.filter(p=>p.rings.length>0).length,2);
+  const ringed=worlds.find(p=>p.rings.length);
+  ringed.mesh.setEnabled(false);
+  updatePlanetRotation(worlds,.04);
+  assert.ok(ringed.mesh.rotationQuaternion.equals(ringed.initialRotation));
+  assert.ok(ringed.mesh.getChildMeshes().every(m=>!m.isEnabled()));
+  assert.ok(!worlds[0].mesh.rotationQuaternion.equals(worlds[0].initialRotation));
+  ringed.mesh.setEnabled(true);
+  assert.ok(ringed.mesh.getChildMeshes().every(m=>m.isEnabled()));
+
+  const finish=createFinish(scene,atlas,sun);
+  const platforms=[];
+  for(let i=0;i<3;i++){
+    const ring=createStation(scene,finish,new Vector3(0,0,12+6*i),i);
+    platforms.push(ring.parent);
+    const pieces=ring.parent.getChildMeshes();
+    assert.equal(pieces.length,3);
+    for(const piece of pieces)piece.computeWorldMatrix(true);
+    function hits(x,y){
+      const ray=new Ray(new Vector3(x,y,0),Vector3.Forward(),40);
+      return pieces.some(mesh=>ray.intersectsMesh(mesh).hit);
+    }
+    assert.ok(!hits(0,0),'The center of the ring stays open');
+    assert.ok(!artifactContact(new Vector3(0,-1.78,0),i,.32));
+    assert.ok(!artifactContact(Vector3.Zero(),i,1.95));
+    assert.ok(artifactContact(new Vector3(0,deckTop+.09,.7),i,.15));
+    assert.ok(artifactContact(new Vector3(rimRadius,0,0),i,.1));
+    assert.ok(hits(rimRadius-.11,0),'The illuminated rim remains solid');
+    assert.ok(hits(0,deckTop-.18),'The deck remains solid');
+    assert.ok(!hits(0,deckTop-deckHeight(i)-.05),'Clear space below the deck');
+  }
+
+  const suit=new TransformNode('suit',scene);
+  const gloves=[-1,1].map(side=>createGlove(scene,suit,finish,side));
+  for(const {hand,pose,tablet} of gloves){
+    const plate=hand.getChildMeshes().find(m=>m.name==='metacarpal guards');
+    const screen=tablet.screen;
+    assert.equal(screen.parent,plate.parent,'Glass and armor move together');
+    const bounds=screen.getBoundingInfo().boundingBox;
+    assert.ok(bounds.extendSize.x>.05&&bounds.extendSize.x===bounds.extendSize.z);
+    assert.equal(bounds.extendSize.y,0);
+    assert.equal(screen.rotation.lengthSquared(),0);
+    // Every edge of the glass meets the plate. No floating or tilted mounts.
+    const glass=screen.getVerticesData('position'),armor=plate.getVerticesData('position');
+    for(let i=0;i<glass.length;i+=3){
+      const edge=Vector3.FromArray(glass,i).add(screen.position);
+      let distance=Infinity;
+      for(let j=0;j<armor.length;j+=3)
+        distance=Math.min(distance,Vector3.DistanceSquared(edge,Vector3.FromArray(armor,j)));
+      assert.ok(distance<1e-12);
+    }
+    const joint=hand.getDescendants().find(n=>n.name==='knuckle');
+    const neutral=joint.rotation.x;
+    pose(.3,Vector3.Zero(),Vector3.Zero(),false,true);
+    assert.ok(joint.rotation.x>neutral+.9);
+    pose(.3,Vector3.Zero(),Vector3.Zero(),false,false);
+    assert.ok(Math.abs(joint.rotation.x-neutral)<.01);
+  }
+
+  const updateBody=createAstronautBody(scene,suit,finish,gloves.map(g=>g.hand));
+  updateBody();
+  const chest=scene.getMeshByName('release and orientation marks');
+  chest.computeWorldMatrix(true);
+  assert.equal(chest.parent,updateBody.torso);
+  const sightline=new Ray(pilotEyeOffset(maxLookDown),new Vector3(0,-.31,-.105).normalize(),1);
+  assert.ok(sightline.intersectsMesh(chest).hit,'The pilot can look down at the release');
+  const boots=scene.meshes.filter(m=>m.name==='pressure boot');
+  assert.equal(boots.length,2);
+  const eye=pilotEyeOffset(maxLookDown);
+  const down=Vector3.Forward().applyRotationQuaternion(Quaternion.RotationYawPitchRoll(0,maxLookDown,0));
+  for(const boot of boots){
+    boot.computeWorldMatrix(true);
+    const line=boot.getBoundingInfo().boundingBox.centerWorld.subtract(eye).normalize();
+    assert.ok(Vector3.Dot(down,line)>.92,'Boot inside the downward field of view');
+    assert.ok(!new Ray(eye,line,2).intersectsMesh(chest).hit,'The release does not hide either boot');
+  }
+  const before=scene.meshes.length;
+  const inspection=createInspectionScene(engine,atlas);
+  const display=inspection.scene;
+  const mirror=display.getMeshByName('mirrored faceplate');
+  assert.ok(mirror&&!mirror.material.needAlphaBlending());
+  assert.equal(scene.getMeshByName('mirrored faceplate'),null);
+  const redPixels=mesh=>{
+    const colors=mesh.getVerticesData('color');
+    for(let i=0;i<colors.length;i+=4){
+      if(colors[i]>.5&&colors[i+1]<.3)return Array.from(colors.slice(i,i+3));
+    }
+    assert.fail('Missing alignment paint on '+mesh.name);
+  };
+  const stripe=redPixels(display.getMeshByName('helmet and alignment stripe'));
+  assert.deepEqual(stripe,redPixels(chest));
+  assert.deepEqual(stripe,redPixels(display.getMeshByName('release and orientation marks')));
+  for(const angle of [0,.66,Math.PI/2,Math.PI]){
+    inspection.render(angle,false);
+    inspection.render(angle,true);
+  }
+  assert.equal(scene.meshes.length,before);
+  assert.equal(scene.activeCamera.name,'eyes');
+  for(const mesh of display.meshes){
+    assert.ok(mesh.getVerticesData('position').every(Number.isFinite),mesh.name);
+    assert.ok(mesh.getWorldMatrix().asArray().every(Number.isFinite),mesh.name);
+  }
+  const eyes=scene.activeCamera;
+  eyes.rotationQuaternion=Quaternion.Identity();
+  eyes.fov=1.15;
+  eyes.minZ=.03;
+  suit.rotationQuaternion=Quaternion.Identity();
+  const optics=createReflections(scene,eyes,suit,gloves,atlas,finish,sun,compact,platforms);
+  const {mirrors,screens}=optics;
+  const faces=mirrors.map(m=>m.face);
+  assert.equal(mirrors.length,3);
+  for(const {root,camera} of mirrors){
+    const turn=Quaternion.RotationYawPitchRoll(-.34,.51,1.2);
+    root.rotationQuaternion=turn;
+    const eye=root.position.add(new Vector3(.71,.55,3).applyRotationQuaternion(turn));
+    assert.ok(placeMirrorCamera(camera,eye,root));
+    const vp=camera.getViewMatrix(true).multiply(camera.getProjectionMatrix());
+    for(const x of [-1,1])for(const z of [-1,1]){
+      const world=root.position.add(new Vector3(x*2.31,deckTop,z*1.82).applyRotationQuaternion(turn));
+      const ndc=Vector3.TransformCoordinates(world,vp);
+      assert.ok(Math.abs(ndc.x-x)<.001&&Math.abs(ndc.y+z)<.001,'Reflection stays pinned to rotating glass');
+    }
+    root.rotationQuaternion=Quaternion.Identity();
+    assert.ok(!placeMirrorCamera(camera,new Vector3(0,-5,0),root));
+  }
+  optics.update(1.5,.21);
+  scene.render();
+  assert.equal(scene.activeCamera,eyes);
+  assert.deepEqual(scene.customRenderTargets.map(t=>t.name),['aft left','aft right','deck reflection 0','deck reflection 1','deck reflection 2']);
+  const glass=mirrors[0];
+  const faceplate=scene.getMeshByName('mirrored faceplate');
+  assert.equal(faceplate.layerMask&eyes.layerMask,0);
+  assert.ok(glass.target.renderList.includes(faceplate));
+  assert.ok(glass.target.renderList.includes(chest));
+  assert.ok(boots.every(boot=>glass.target.renderList.includes(boot)));
+  assert.ok(!faces.some(face=>glass.target.renderList.includes(face)));
+  for(const {tablet,camera,target} of screens){
+    assert.ok(camera.getForwardRay().direction.z<-.7);
+    assert.ok(camera.getForwardRay().direction.x*tablet.side>.35);
+    assert.equal(target.renderList.some(mesh=>mesh.isDescendantOf(suit)),false);
+    assert.ok(Vector3.Distance(tablet.screen.getAbsolutePosition(),camera.position)<.001);
+    const point=Vector3.Project(camera.position,Matrix.Identity(),scene.getTransformMatrix(),eyes.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));
+    assert.equal(scene.pick(point.x,point.y,m=>m===tablet.screen,false,eyes)?.pickedMesh===tablet.screen,true);
+  }
+  optics.toggle(0);optics.update(0,0);
+  assert.equal(scene.customRenderTargets.length,4);
+  assert.ok(!screens[0].live&&screens[1].live);
+  optics.toggle();optics.update(0,0);
+  assert.equal(scene.customRenderTargets.length,5);
+  assert.equal(scene.customRenderTargets.at(-1),mirrors[2].target);
+  optics.toggle();optics.update(0,0);
+  assert.equal(scene.customRenderTargets.length,3);
+  eyes.rotationQuaternion=Quaternion.RotationYawPitchRoll(Math.PI,0,0);
+  optics.update(0,0);
+  assert.equal(scene.customRenderTargets.length,0,'No unused camera passes');
+  const effects=createFlightEffects(scene,atlas,compact);
+  const live=()=>scene.meshes.filter(m=>m.name==='impact'&&m.isEnabled()).length;
+  const baseline=scene.meshes.length;
+  effects.impact(Vector3.Forward(),32);
+  effects.impact(Vector3.Right(),1);
+  assert.equal(live(),2);
+  effects.update(.8);
+  assert.equal(live(),1);
+  effects.reset();
+  assert.equal(live(),0);
+  assert.equal(scene.meshes.length,baseline);
+  for(const mesh of scene.meshes) {
+    assert.ok(mesh.getVerticesData('position').every(Number.isFinite),mesh.name);
+  }
+  const network=createCrossroads(scene,sky,atlas,sun,compact,finish);
+  const {transit,planets,portals}=network;
+  const pilot={position:Vector3.Zero(),velocity:Vector3.Zero()};
+  const body={root:new TransformNode('passenger',scene),velocity:Vector3.Zero(),spin:Vector3.Zero(),orientation:Quaternion.Identity()};
+  const dt=1/120;
+  const tick=(held=false)=>{
+    pilot.position.addInPlace(pilot.velocity.scale(dt));
+    if(body.root.isEnabled())body.root.position.addInPlace(body.velocity.scale(dt));
+    const destination=transit.step(dt,pilot,held?body:undefined);
+    if(destination)network.show(destination);
+    return destination;
+  };
+  function travel(gate){
+    const target=gate.destination;
+    const aim=gate.center.subtract(pilot.position).normalize();
+    for(let k=0;k<1600;k++){
+      pilot.velocity.addInPlace(aim.scale(1.2*dt));
+      if(tick())break;
+    }
+    assert.equal(transit.region,target);
+    assert.ok(pilot.position.length()<.01&&pilot.velocity.length()<.001);
+    assert.ok(planets.every(p=>!p.mesh.isEnabled()||p.home===target));
+    assert.equal(portals.surfaces.filter(s=>s.mesh.isEnabled()).length,target==='Interstice'?3:1);
+    network.advance(.1);scene.render();
+  }
+  transit.reset([body]);
+  const locals=network.seed();
+  assert.equal(locals.filter(o=>o.root.isEnabled()).length,1);
+  assert.ok(attraction(2.4)===0&&attraction(2.1)<attraction(1.5)&&attraction(1.5)<attraction(.8));
+  body.root.position.copyFrom(entrance.center).scaleInPlace(.8);
+  body.velocity.copyFrom(entrance.center.normalizeToNew().scale(1.7));
+  let contracting=false;
+  for(let k=0;k<850&&body.root.isEnabled();k++){
+    tick();
+    if(body.root.scaling.x<.9)contracting=true;
+  }
+  assert.ok(contracting);
+  assert.equal(body.root.scaling.x,1);
+  assert.equal(transit.location(body),'Interstice');
+  assert.ok(!body.root.isEnabled()&&pilot.velocity.length()===0);
+  planets[0].mesh.setEnabled(false);
+  for(const exit of [exits[1],exits[2],exits[0]]){
+    travel(entrance);
+    assert.ok(body.root.isEnabled()&&locals[0].root.isEnabled(),'The same collected objects reappear');
+    travel(exit);
+    assert.ok(!body.root.isEnabled());
+    assert.ok(!planets[0].mesh.isEnabled(),'A destroyed planet stays destroyed on return');
+  }
+  assert.equal(transit.region,systems[0]);
+  transit.reset([body]);
+  network.show('Pelagic',true);
+  assert.ok(planets[0].mesh.isEnabled());
+  // A fast grazing entry must commit to the crossing.
+  pilot.position.copyFrom(entrance.center).addInPlaceFromFloats(0,2.8,0);
+  pilot.velocity.set(24,0,0);
+  for(let k=0;k<480&&transit.region==='Pelagic';k++)tick();
+  assert.equal(transit.region,'Interstice');
+  transit.reset([body]);
+  body.root.position.copyFrom(entrance.center);
+  pilot.position.copyFrom(entrance.center).addInPlaceFromFloats(0,1.5,0);
+  assert.equal(tick(true),'Interstice');
+  assert.equal(transit.location(body),transit.region);
+  assert.ok(body.root.isEnabled());
+  // A loose object can take a white exit independently of the player.
+  body.root.position.copyFrom(exits[2].center);
+  body.velocity.setAll(0);
+  tick();
+  assert.equal(transit.location(body),'Ember');
+  assert.ok(!body.root.isEnabled());
+  travel(exits[2]);
+  assert.ok(body.root.isEnabled());
+  transit.remove(body);
+  assert.equal(transit.location(body),undefined);
+  engine.dispose();
+}
+console.log('Still desktop and compact scene checks passed.');

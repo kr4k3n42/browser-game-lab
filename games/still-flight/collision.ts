@@ -38,11 +38,26 @@ export function boxContact(point:Vector3,center:Vector3,half:Vector3,radius:numb
   return {normal,depth:radius+gaps[axis]};
 }
 
+// Shared scale for the artifact, mirror, contact solver and transit field.
+export const rimRadius=2.72;
+export const rimTube=.235;
+export const aperture=rimRadius-rimTube;
+export const deckTop=-2.96;
+export const deckWidth=2.87,deckLength=2.04;
+export const deckHeight=(index:number)=>.52+.32*index;
+export const pitch=2*deckLength+.12;
+export const deckCenter=(i:number)=>new Vector3(0,deckTop-deckHeight(i)*.5,0);
+export const deckHalf=(i:number)=>new Vector3(deckWidth,deckHeight(i)*.5,deckLength);
+
 // Visible ring lies in the local XY plane. The hole remains open.
 export function ringContact(point:Vector3,radius:number){
   const radial=Math.hypot(point.x,point.y);
-  const closest=radial>1e-8?new Vector3(point.x*.7/radial,point.y*.7/radial,0):new Vector3(.7,0,0);
-  const delta=point.subtract(closest),distance=delta.length(),reach=radius+.065;
+  const closest=radial>1e-8?new Vector3(point.x*rimRadius/radial,point.y*rimRadius/radial,0):new Vector3(rimRadius,0,0);
+  const delta=point.subtract(closest),distance=delta.length(),reach=radius+rimTube;
   if(distance>=reach)return;
   return {normal:distance>1e-8?delta.scale(1/distance):new Vector3(0,0,1),depth:reach-distance};
+}
+
+export function artifactContact(point:Vector3,index:number,radius:number){
+  return ringContact(point,radius)??boxContact(point,deckCenter(index),deckHalf(index),radius);
 }
