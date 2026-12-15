@@ -24,8 +24,14 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
   const shots:{mesh:TransformNode;glow:Mesh;exhaust:Mesh;velocity:Vector3;direction:Vector3;motorTime:number;age:number}[]=[];
   const fragments:FragmentBody[]=[];
   let cooldown=0,side=0,noticeTime=0;
-  const fireButton=document.createElement('button');fireButton.id='fire-rockets';fireButton.textContent='F · FIRE';fireButton.title='Fire wrist rocket toward crosshair';
-  const mobile=document.querySelector('.mobile-holds');(mobile??document.body).append(fireButton);
+  const mobile=document.querySelector('.mobile-holds');
+  const fireButton=document.createElement('button');
+  fireButton.id='fire-rockets';
+  fireButton.type='button';
+  fireButton.textContent=mobile?'FIRE':'F';
+  fireButton.title='Fire photon launcher (F)';
+  fireButton.setAttribute('aria-label',fireButton.title);
+  (mobile??document.querySelector('#left-keys')!).append(fireButton);
   const notice=document.createElement('div');notice.id='rocket-status';notice.setAttribute('role','status');document.body.append(notice);
   function notify(text:string){
     notice.textContent=text;
@@ -50,6 +56,7 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
   function launch(){
     if(!canFire()||cooldown>0)return;
     cooldown=.4;
+    fireButton.classList.add('pressed');
     const mount=mounts[side++%mounts.length];mount.computeWorldMatrix(true);
     const origin=Vector3.TransformCoordinates(new Vector3(0,0,.22),mount.getWorldMatrix());
     const direction=camera.getForwardRay().direction.normalize();
@@ -70,6 +77,7 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
   function clearTransient(){
     shots.splice(0).forEach(s=>{s.mesh.dispose();s.glow.dispose();});
     effects.reset();noticeTime=0;notice.textContent='';
+    fireButton.classList.remove('pressed');
   }
   function reset(){
     clearTransient();
@@ -79,6 +87,7 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
   scene.onBeforeRenderObservable.add(()=>{
     if(!canFire())return;
     const dt=Math.min(scene.getEngine().getDeltaTime()/1000,.04);cooldown=Math.max(0,cooldown-dt);
+    if(cooldown<=.25)fireButton.classList.remove('pressed');
     effects.update(dt);
     if(noticeTime>0){
       noticeTime-=dt;

@@ -22,7 +22,9 @@ kbd.pressed{background:#91e9df;color:#06131a;box-shadow:0 0 16px #91e9df55}
 @media(max-width:700px){.keyboard-footer{gap:8px;grid-template-columns:1fr 1fr 1fr}.key-grid{grid-template-columns:repeat(3,28px);gap:4px}kbd{min-width:26px;height:28px;font-size:11px}.arrow-grid{grid-template-columns:repeat(3,26px);gap:4px}.right-keys{gap:4px}.enter-key{min-width:35px;height:60px;font-size:9px}#action-name{font-size:11px;letter-spacing:0}}
 #hud #message{height:auto;min-height:16px;overflow:visible;max-width:560px;margin:8px auto 0;font-size:11px;color:#8eb5bf;text-shadow:none}
 .keyboard-footer{align-items:end;grid-template-columns:1fr 1fr 1fr;gap:22px}
-.left-cluster{display:flex;align-items:start;justify-content:center;gap:6px}.tab-key{width:48px;flex-shrink:0}
+.left-cluster{display:grid;grid-template-columns:48px auto;grid-template-rows:repeat(3,36px);justify-content:center;gap:6px}
+.key-grid{position:relative;grid-column:2;grid-row:1/4;margin-right:48px}
+.ctrl-key{grid-column:1;grid-row:3;font-size:10px}
 .center-keys{position:relative;gap:7px}.space-key{width:100%}
 .mouse-outline{position:relative;width:65px;height:64px;border:1px solid #91e9df99;border-radius:30px 30px 9px 9px;overflow:hidden;background:#06131a55}
 .mouse-left,.mouse-right{position:absolute;top:0;width:50%;height:43px;border-bottom:1px solid #91e9df99}.mouse-left{left:0;border-right:1px solid #91e9df99}.mouse-right{right:0}.mouse-right.pressed{background:#91e9df;box-shadow:0 0 12px #91e9df66}
@@ -181,18 +183,33 @@ kbd.pressed{background:#91e9df;color:#06131a;box-shadow:0 0 16px #91e9df55}
 .mobile-flight #tutorial-controls{top:108px;left:auto;right:7%;transform:none}
 .mobile-flight #flight-tutorial{top:140px;width:min(440px,70vw);font-size:11px;padding:9px 12px}
 @media(max-height:500px){.mobile-flight #flight-tutorial{top:115px;width:min(420px,58vw);font-size:10px;line-height:1.4}.mobile-flight .tutorial-copy{min-height:42px;margin:5px 0}}
-#fire-rockets{position:fixed;right:35px;bottom:165px;width:auto;padding:12px 20px;border:1px solid #91e9df99;border-radius:9px;background:#06131a88;color:#91e9df;z-index:6;touch-action:none}
-.mobile-flight #fire-rockets{position:static}
+#left-keys #fire-rockets{
+  position:absolute;left:calc(100% + 6px);top:50%;transform:translateY(-50%);
+  width:42px;height:36px;padding:0;border:1px solid #e77062;border-radius:8px;
+  font:600 13px monospace;color:#ff998a;background:#241014bf;pointer-events:auto;touch-action:none;
+}
+#left-keys #fire-rockets:hover{background:#502024;border-color:#ff998a}
+#left-keys #fire-rockets:is(.pressed,:active){background:#f58978;color:#210c10;box-shadow:0 0 14px #eb584e66;text-shadow:none}
+#mobile-controls #fire-rockets{border-color:#e77062;color:#ff998a}
+#mobile-controls #fire-rockets.pressed{background:#f58978;color:#210c10}
+.space-key.ready:not(.pressed){border-color:#9ffce0;box-shadow:0 0 10px #7fead957}
+#action-name[data-tone=caution]{color:#efc27d;text-shadow:0 1px 4px #000}
+#action-name[data-tone=impact]{color:#ff9789;text-shadow:0 1px 4px #000}
+#mobile-controls #action-name{position:static;height:auto;margin-bottom:4px;font:600 11px monospace;letter-spacing:.08em}
+#mobile-controls #action-name:empty{display:none}
 #rocket-status{position:fixed;top:260px;left:50%;transform:translateX(-50%);color:#efb75d;font:11px monospace;text-align:center;pointer-events:none}
-.left-cluster{position:relative}
 #flight-status{top:81px;width:12px;height:12px;border-radius:50%;border:1px solid #c6aa55;background:transparent;text-shadow:none}
 #flight-status[data-state="stable"]{background:#91cba7;border-color:#91cba7;box-shadow:0 0 8px #91cba744}
 #flight-status[data-state="warning"]{background:#c6aa55;border-color:#c6aa55;animation:status-caution 1.25s ease-in-out infinite}
 #flight-status[data-state="imminent"]{background:#c41000;border-color:#c41000;box-shadow:0 0 10px #c4100066}
 @keyframes status-caution{0%,100%{opacity:.4}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){#flight-status[data-state="warning"]{animation:none}}
-.ctrl-key{position:absolute;left:calc(50% - 95px);bottom:0;width:48px;font-size:10px}
-@media(max-width:700px){.ctrl-key{left:calc(50% - 66px);width:32px;font-size:8px}}
+@media(max-width:700px){
+  .left-cluster{grid-template-columns:32px auto;grid-template-rows:repeat(3,28px)}
+  .ctrl-key{font-size:8px}
+  .key-grid{margin-right:32px}
+  #left-keys #fire-rockets{width:28px;height:28px;left:calc(100% + 4px);font-size:11px}
+}
 @media(max-width:700px){#motion-readout{font-size:9px;gap:12px;width:82vw}.motion-heading{font-size:8px;letter-spacing:.5px}.motion-axes{gap:5px}}
 @media(max-width:700px){#suit-reassurance{left:8%;width:38vw;padding:12px;font-size:12px}}
 
@@ -221,11 +238,11 @@ kbd.pressed{background:#91e9df;color:#06131a;box-shadow:0 0 16px #91e9df55}
 }
 .edge-beacon .beacon-label {opacity:1;font-variant-numeric:tabular-nums}
 .beacon-chevron {filter:drop-shadow(0 1px 2px #000)}
-kbd:not(.pressed),.mouse-outline,.tutorial-actions button,#fire-rockets,#mobile-controls button:not(.pressed){
+kbd:not(.pressed),.mouse-outline,.tutorial-actions button,#mobile-controls button:not(.pressed){
   background:#031018bd;
   text-shadow:0 1px 3px #010409;
 }
-.tutorial-actions button:hover,#fire-rockets:hover {border-color:#95f1dc;background:#102c35}
+.tutorial-actions button:hover {border-color:#95f1dc;background:#102c35}
 #suit-message-stack #flight-tutorial,#suit-message-stack #suit-commentary {
   background:linear-gradient(112deg,#05121def,#030912d9);
   border-color:#71cfc25c;
@@ -350,6 +367,12 @@ body.inspecting canvas:active{cursor:grabbing}
   background:linear-gradient(90deg,#84dfda10,transparent);
 }
 #inspection [data-part].quiet{--accent:#efc27d}
+#inspection[data-integrity=damaged]{--fault:#efc27d}
+#inspection[data-integrity=critical]{--fault:#ff8878}
+#inspection [data-part=seal]{--accent:var(--fault,var(--signal))}
+#inspection .diag-health{color:var(--fault,var(--signal))}
+#inspection .diag-health:before{box-shadow:0 0 10px currentColor}
+body.running #inspect[data-damaged=true]{color:#f6bd7a;border-color:#efc27d}
 #inspection [data-part] span{
   display:block;color:#b1cbd2;font:clamp(10px,.87vw,13px)/1.25 ui-monospace,Consolas,monospace;
   letter-spacing:.12em;text-transform:uppercase;
@@ -435,13 +458,13 @@ body:not(.mobile-flight)>aside,
 body.running #engage{display:none}
 /* Keep the alarm and computer online while flight systems await a response.
    On mobile the fire and reset buttons are already inside the control panel. */
-body:not(.running)>:is(aside,#mobile-controls,#fire-rockets,#tutorial-controls,#drift-instrument,#motion-readout,#edge-navigation),
+body:not(.running)>:is(aside,#mobile-controls,#tutorial-controls,#drift-instrument,#motion-readout,#edge-navigation),
 body:not(.running) #helmet>.cross{visibility:hidden}
 @media(prefers-reduced-motion:no-preference){
   /* Tie the stagger to the first acknowledgement, never to a practice reset. */
   body:has(>#helmet[data-wake="awake"])>:is(#drift-instrument,#motion-readout),
   #helmet[data-wake="awake"]>.cross{animation:hud-online .75s ease-out backwards}
-  body:has(>#helmet[data-wake="awake"])>:is(aside,#mobile-controls,#fire-rockets,#tutorial-controls,#edge-navigation){
+  body:has(>#helmet[data-wake="awake"])>:is(aside,#mobile-controls,#tutorial-controls,#edge-navigation){
     animation:hud-online .85s ease-out .2s backwards;
   }
   @keyframes hud-online{from{opacity:0}}

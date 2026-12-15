@@ -2,11 +2,11 @@
 
 The suit powered up hours before the astronaut woke. Its computer recognizes the equipment but cannot identify the stars or the structures ahead. The flight lesson covers the suit controls. Discovery is up to the player.
 
-Hold Space within 2.5 m at relative speed below 1 m/s to grip; release Space to let go. Enter secures a grip or directly latches a reachable anchor; Enter again detaches. A latched anchor persists after Space release. Holding Space while approaching grabs automatically when eligible. Losing focus releases temporary grips but preserves latched anchors. Any anchor can be grabbed. Resources are unlimited for practice.
+Hold Space within 2.5 m of a rim, platform surface, or loose object's surface at relative speed below 1 m/s to grip. Release Space to let go. The open center of a ring has no grip point. The Space indicator lights when you can grab. A failed attempt shows whether to slow down or move closer. Enter secures a grip or directly latches a reachable anchor; Enter again detaches. A latched anchor persists after Space release. Holding Space while approaching grabs automatically when eligible. Losing focus releases temporary grips but preserves latched anchors. Any anchor can be grabbed. Resources are unlimited for practice.
 
 Grabbing mixes linear momentum using a 100 kg suited astronaut and cargo masses of 180, 280, and 380 kg. Thrusters and stabilization act on the combined mass with reduced response. The grip preserves the relative pose as cargo rotates. Releasing preserves cargo drift and astronaut velocity, including motion from rotation. Angular momentum transfer is a simplified mass-weighted approximation, not a full inertia-tensor or articulated grip simulation.
 
-Free-flight body contact uses overlapping samples at the helmet, torso, legs, and boots against oriented platform boxes and ring rims. A mass-weighted impulse with 0.12 restitution transfers linear momentum on impact; penetration correction separates both bodies. Adaptive translation substeps reduce tunneling. Cargo can also bump other cargo. Friction, collision torque, and individual finger contacts are omitted. Attached objects skip contact resolution against the suit.
+Free-flight body contact uses overlapping samples at the helmet, torso, legs, and boots against oriented platform boxes and ring rims. A mass-weighted impulse with 0.12 restitution transfers linear momentum on impact; penetration correction separates both bodies. Adaptive translation substeps reduce tunneling. Cargo can also bump other cargo. Friction, collision torque, and individual finger contacts are omitted. The suit ignores its own attachment but can still hit another object. Intact planets act as fixed spherical surfaces.
 
 ## Flight controls
 
@@ -19,7 +19,7 @@ The red visor alarm and the computer’s questions continue until you select **E
 | S | Hold to stabilize |
 | Space, Enter | Hold to grip, toggle an anchor |
 | Either mouse button or one finger on the visor | Hold and drag to glance, release to recenter |
-| F | Fire toward the center of the camera view |
+| F | Fire toward the crosshair, or click the red F beside D |
 | R, Ctrl | Toggle object markers, toggle detailed telemetry |
 | Tab | Hold for suit reassurance |
 | M | Toggle both glove displays between rear cameras and instruments |
@@ -29,7 +29,7 @@ The red visor alarm and the computer’s questions continue until you select **E
 
 Choose **Diagnostics** before starting or while paused. V also works mid-flight. Drag or use the left and right arrows to rotate. Select a system to turn the suit toward its hardware. Dashed lines lead to the far side of the suit. Select **Helmet** for a close view and **Full suit** to zoom back out. Flight and lesson progress freeze while the suit is on display.
 
-The diagnostic screen reports the photon launchers’ charge state and the current hand display mode. The suit starts sealed with clear optics and operational thrust nozzles. These readings are fixed until the game models damage. Telemetry reports no external signals in deep space.
+The diagnostic screen reports the photon launchers’ charge state and the current hand display mode. Suit integrity starts at 100%. Impacts from 2 m/s inward speed cost 2 percentage points, plus 3 per additional m/s, rounded to whole points. Sliding along a surface does not count toward impact speed. Contacts with the same object within 0.3 seconds count as one strike at the highest speed. The HUD briefly shows the new percentage. Diagnostics flags damage in amber, critical integrity at 25% or less in red, and a breach at 0%. Flight continues in this practice build. Damage persists through pause and transit until RESET or a lesson restart. Visor clarity and nozzle status remain baseline readings. Telemetry reports no external signals in deep space.
 
 Thrust follows the suit. Releasing a key ends thrust. Gravity and collisions can still change your velocity. The hand poses are animated input feedback. VR tracking, a story mission, and orbital gravity are outside this practice build.
 

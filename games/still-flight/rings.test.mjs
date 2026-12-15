@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core';
 import {RingField,cruise,thrustStep,gains} from './rings.ts';
 import {Transit,entrance,attraction,gravityRisk} from './passage.ts';
-import {pitch,aperture,launchPositions,pilotStart} from './collision.ts';
+import {pitch,aperture,launchPositions,pilotStart,rimRadius,deckTop,surfaceGap,gripReach,SuitIntegrity} from './collision.ts';
 
 const on=()=>true;
 function setup(){
@@ -18,6 +18,34 @@ function setup(){
   return {bodies,field,tick};
 }
 const near=(v,w)=>assert.ok(Math.abs(v-w)<.0001,v+' vs '+w);
+{
+  const gap=p=>surfaceGap(p,0,0);
+  near(gap(new V(5,deckTop+2.1,-4)),2.1);
+  near(gap(new V(rimRadius,0,-2.1)),1.5);
+  assert.ok(gap(new V(rimRadius,0,-3.1))<=gripReach);
+  assert.ok(gap(new V(rimRadius,0,-3.11))>gripReach);
+  near(gap(V.Zero()),aperture);
+  near(surfaceGap(new V(0,0,3),3,.75),2.25);
+}
+{
+  const suit=new SuitIntegrity(),deck={},rock={};
+  for(const speed of [-6,0,1.99])suit.hit(deck,speed);
+  assert.equal(suit.percent,100);
+  suit.hit(deck,2);
+  assert.equal(suit.percent,98);
+  suit.advance(.01);
+  suit.hit(deck,5);
+  suit.hit(deck,3);
+  assert.equal(suit.percent,89);
+  suit.hit(rock,2);
+  assert.equal(suit.percent,87);
+  suit.advance(.4);
+  suit.hit(deck,5);
+  assert.equal(suit.percent,76);
+  suit.hit(rock,86);
+  assert.equal(suit.percent,0);
+  assert.equal(new SuitIntegrity().percent,100);
+}
 const momentum=bodies=>bodies.reduce((v,c)=>v.add(c.velocity.scale(c.mass)),V.Zero());
 {
   const {bodies,field,tick}=setup();
