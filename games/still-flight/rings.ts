@@ -11,7 +11,7 @@ type Run={last:number,direction:number,stage:number};
 const Z=Vector3.Forward();
 const axis=(c:Body)=>Z.applyRotationQuaternion(c.orientation);
 const dot=Vector3.Dot;
-export const gains=[2.5,5,9];
+export const gains=[12,22,42];
 export const cruise=10;
 
 // The jets lose authority in the direction of travel at cruise speed.
@@ -36,6 +36,11 @@ export class RingField {
   reset(){
     this.train=[];this.lockout=0;this.separated=false;this.age=0;
     this.flash.fill(0);this.pull.fill(0);this.clearPasses();
+  }
+  // Starting pose only. Normal docking after a separation still needs alignment.
+  startLinked(){
+    this.reset();
+    this.train=[0,1,2];
   }
   clearPasses(){this.runs.clear();this.traces.clear();}
   get linked():readonly number[]{return this.train;}
@@ -92,10 +97,10 @@ export class RingField {
       const z=axis(first),offset=second.root.position.subtract(first.root.position);
       const along=dot(z,offset),gap=Math.abs(along)-pitch;
       const sign=Math.sign(along);
-      if(gap<-.49||gap>1.78)continue;
+      if(gap< -3.5||gap>4)continue;
       if(this.train.length&&this.train[sign>0?this.train.length-1:0]!==i)continue;
       const lateral=offset.subtract(z.scale(along));
-      if(lateral.length()>1.62||dot(z,axis(second))<.94||
+      if(lateral.length()>3.2||dot(z,axis(second))<.94||
         Math.abs(Quaternion.Dot(first.orientation,second.orientation))<.96)continue;
       const rel=second.velocity.subtract(first.velocity);
       if(this.separated&&sign*dot(z,rel)>=0){waiting=true;continue;}

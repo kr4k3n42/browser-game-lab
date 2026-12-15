@@ -1,8 +1,9 @@
 // node --experimental-strip-types games/still-flight/rings.test.mjs
 import assert from 'node:assert/strict';
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core';
-import {RingField,cruise,thrustStep} from './rings.ts';
-import {pitch,aperture} from './collision.ts';
+import {RingField,cruise,thrustStep,gains} from './rings.ts';
+import {Transit,entrance,attraction,gravityRisk} from './passage.ts';
+import {pitch,aperture,launchPositions,pilotStart} from './collision.ts';
 
 const on=()=>true;
 function setup(){
@@ -20,7 +21,7 @@ const near=(v,w)=>assert.ok(Math.abs(v-w)<.0001,v+' vs '+w);
 const momentum=bodies=>bodies.reduce((v,c)=>v.add(c.velocity.scale(c.mass)),V.Zero());
 {
   const {bodies,field,tick}=setup();
-  bodies[2].root.position.x=3;
+  bodies[2].root.position.x=5;
   bodies[1].root.position.addInPlaceFromFloats(1,.32,1);
   bodies[1].velocity.z=.1;
   const start=momentum(bodies);
@@ -58,14 +59,14 @@ const momentum=bodies=>bodies.reduce((v,c)=>v.add(c.velocity.scale(c.mass)),V.Ze
       const f={position:new V(0,0,0),velocity:v};
       const rad=id==='pilot'?.32:.9;
       const stages=[];
-      for(let i=0;i<=120;i++){
+      for(let i=0;i<=Math.ceil((2*pitch+2)*10);i++){
         f.position.z=(direction>0?-1:2*pitch+1)+direction*.1*i;
         const stage=field.pass(id,f,rad,on);
         if(stage)stages.push(stage);
       }
-      assert.deepEqual(stages,[1,2,3]);near(v.z,18.5*direction);
+      assert.deepEqual(stages,[1,2,3]);near(v.z,78*direction);
       thrustStep(v,new V(0,0,direction),2);
-      near(v.z,18.5*direction);
+      near(v.z,78*direction);
     }
   }
   const before=momentum(bodies);
@@ -82,7 +83,7 @@ const momentum=bodies=>bodies.reduce((v,c)=>v.add(c.velocity.scale(c.mass)),V.Ze
   field.pass('pilot',f,.32,on);
   f.position.z=.03;
   assert.equal(field.pass('pilot',f,.32,on),1);
-  near(f.velocity.z,3.5);
+  near(f.velocity.z,13);
   f.position.z=-.02;f.velocity.z=-1;
   assert.equal(field.pass('pilot',f,.32,on),0,'No chatter inside the field');
   f.position.set(aperture-.2,0,-1);f.velocity.z=1;
@@ -95,9 +96,48 @@ const momentum=bodies=>bodies.reduce((v,c)=>v.add(c.velocity.scale(c.mass)),V.Ze
   field.forget('pilot');
   field.pass('pilot',f,.32,on);f.position=axis.clone();
   assert.equal(field.pass('pilot',f,.32,on),1);
-  near(V.Dot(f.velocity,axis),3.5);
+  near(V.Dot(f.velocity,axis),13);
   const v=V.Zero();
   for(let i=0;i<100;i++)thrustStep(v,V.Forward(),.13);
   near(v.length(),cruise);
+}
+// Actual starting lane, both thrust and coast. No targeting assist.
+for(const hz of [25,60,144]){
+  const dt=1/hz;
+  const {field,bodies}=setup();
+  launchPositions().forEach((p,i)=>{
+    bodies[i].root.position.copyFrom(p);
+    bodies[i].root.setEnabled=()=>{};
+    bodies[i].root.scaling=V.One();
+  });
+  field.startLinked();
+  const transit=new Transit();
+  transit.reset(bodies);
+  const pilot={position:pilotStart(),velocity:V.Zero()},passes=[];
+  near(V.Distance(pilot.position,bodies[0].root.position),100);
+  assert.ok(aperture>=8&&pitch>=30);
+  assert.equal(attraction((entrance.center.z-bodies[2].root.position.z)/entrance.radius),0);
+  const alerts=[];
+  for(let t=0;t<30&&transit.region==='Pelagic';t+=dt){
+    field.dock(dt,-1,on);
+    if(hz!==60||passes.length===0)thrustStep(pilot.velocity,V.Forward(),1.2*dt);
+    pilot.position.addInPlace(pilot.velocity.scale(dt));
+    const stage=field.pass('pilot',pilot,.32,on);
+    if(stage)passes.push({stage,t,v:pilot.velocity.z});
+    const risk=gravityRisk(entrance,pilot);
+    if(alerts.at(-1)!==risk)alerts.push(risk);
+    transit.step(dt,pilot);
+  }
+  assert.equal(transit.region,'Interstice');
+  assert.deepEqual(alerts,['clear','approach','closing','overload']);
+  assert.equal(gravityRisk(transit.gates[0],pilot),'clear');
+  assert.deepEqual(passes.map(x=>x.stage),[1,2,3]);
+  near(passes[0].v,cruise+gains[0]);
+  assert.ok(passes[2].v>cruise*8);
+  for(let i=1;i<3;i++){
+    near(passes[i].v-passes[i-1].v,gains[i]);
+    assert.ok(Math.abs(passes[i].t-passes[i-1].t-pitch/passes[i-1].v)<=dt+.001);
+  }
+  assert.deepEqual(field.linked,[0,1,2]);
 }
 console.log('Ring fields: docking, momentum, release, two-way boosts, clearance and cruise checks passed.');

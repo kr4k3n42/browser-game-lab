@@ -39,13 +39,16 @@ export function boxContact(point:Vector3,center:Vector3,half:Vector3,radius:numb
 }
 
 // Shared scale for the artifact, mirror, contact solver and transit field.
-export const rimRadius=2.72;
-export const rimTube=.235;
+export const rimRadius=8.6, rimTube=.6;
 export const aperture=rimRadius-rimTube;
-export const deckTop=-2.96;
-export const deckWidth=2.87,deckLength=2.04;
-export const deckHeight=(index:number)=>.52+.32*index;
-export const pitch=2*deckLength+.12;
+export const deckTop=-(rimRadius+rimTube);
+export const deckWidth=9.5,deckLength=10.8;
+export const deckHeight=(index:number)=>1.55+.62*index;
+export const pitch=30;
+export const stationBounds=Math.hypot(deckWidth,deckLength,deckHeight(2)-deckTop);
+const firstRingZ=19.2;
+export const launchPositions=()=>[0,1,2].map(i=>new Vector3(0,0,firstRingZ+i*pitch));
+export const pilotStart=()=>new Vector3(0,0,firstRingZ-100);
 export const deckCenter=(i:number)=>new Vector3(0,deckTop-deckHeight(i)*.5,0);
 export const deckHalf=(i:number)=>new Vector3(deckWidth,deckHeight(i)*.5,deckLength);
 

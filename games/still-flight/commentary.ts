@@ -1,3 +1,13 @@
+import type { GravityRisk } from './passage.ts';
+
+const gravityMessages={
+  approach:'Gravity well ahead. We need to brake now.',
+  pull:'Something is pulling us in. Gravity is building. Thrust away now.',
+  closing:'We’re falling too fast. I can’t stop us.',
+  loaded:'I can’t lift both of us out of this gravity well. Release your grip.',
+  overload:'Gravity exceeds full thrust.'
+};
+
 export type SuitHabits={active:boolean;paused:boolean;thrust:number;turn:number;speed:number;spin:number;distance:number;outwardSpeed:number;destroyed:number;allPlanetsDestroyed:boolean};
 const remarks={
   firing:[
@@ -32,6 +42,27 @@ export function createSuitCommentary(){
   const stack=document.createElement('div');stack.id='suit-message-stack';
   const tutorial=document.querySelector('#flight-tutorial');
   if(tutorial)stack.append(tutorial);stack.append(panel);document.body.append(stack);
+  // Emergency traffic takes the same space as ordinary suit messages.
+  // Show the full line immediately, even when the lesson has been skipped.
+  const alert=document.createElement('section');alert.id='gravity-alert';alert.hidden=true;
+  alert.setAttribute('role','alert');alert.setAttribute('aria-atomic','true');
+  alert.innerHTML='<div>SUIT COMPUTER · GRAVITY</div><p></p>';
+  const warning=alert.querySelector('p')!;
+  stack.append(alert);
+  let risk:GravityRisk='clear';
+  function setGravity(next:GravityRisk){
+    if(next===risk)return;
+    risk=next;
+    const urgent=next==='closing'||next==='overload'||next==='loaded';
+    document.body.classList.toggle('gravity-warning',next!=='clear');
+    document.body.classList.toggle('gravity-critical',urgent);
+    alert.hidden=next==='clear';
+    warning.textContent=next==='clear'?'':gravityMessages[next];
+    if(next!=='clear'){
+      panel.hidden=true;accessible.textContent='';pending.clear();
+      throttleTime=spinTime=0;
+    }
+  }
   const text=panel.querySelector('p')!,accessible=panel.querySelector('.commentary-accessible')!;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let clock=0,lastRemark=-12,shotTimes:number[]=[],destructionTimes:number[]=[],previousDestroyed=0,throttleTime=0,spinTime=0,visibleTime=0,current='',typed=0,emptySkySeen=false;
@@ -42,11 +73,16 @@ export function createSuitCommentary(){
     const list=remarks[category],index=indices.get(category)??0;current=list[index%list.length];indices.set(category,index+1);
     lastCategory.set(category,clock);lastRemark=clock;typed=visibleTime=0;panel.hidden=false;panel.style.opacity='1';accessible.textContent=current;text.textContent='';return true;
   }
-  function reset(){clock=0;lastRemark=-12;shotTimes=[];destructionTimes=[];previousDestroyed=0;throttleTime=spinTime=visibleTime=typed=0;current='';panel.hidden=true;accessible.textContent='';text.textContent='';lastCategory.clear();pending.clear();emptySkySeen=false;}
+  function reset(){setGravity('clear');clock=0;lastRemark=-12;shotTimes=[];destructionTimes=[];previousDestroyed=0;throttleTime=spinTime=visibleTime=typed=0;current='';panel.hidden=true;accessible.textContent='';text.textContent='';lastCategory.clear();pending.clear();emptySkySeen=false;}
   function queue(category:Habit){if(!pending.has(category))pending.set(category,clock);}
-  return {reset,recordShot:()=>{shotTimes.push(clock);},update:(dt:number,state:SuitHabits)=>{
+  return {reset,setGravity,recordShot:()=>{shotTimes.push(clock);},update:(dt:number,state:SuitHabits)=>{
     if(!state.active||state.paused)return;
     clock+=dt;
+    if(risk!=='clear'){
+      previousDestroyed=state.destroyed;
+      shotTimes=[];destructionTimes=[];
+      return;
+    }
     if(!panel.hidden){
       typed=reduced?current.length:Math.min(current.length,typed+dt*42);text.textContent=current.slice(0,Math.floor(typed));
       if(typed>=current.length)visibleTime+=dt;
