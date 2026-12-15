@@ -414,7 +414,7 @@ let advancedTelemetry=false;
 const ctrlTile=document.createElement('kbd');ctrlTile.className='ctrl-key';ctrlTile.textContent='CTRL';
 document.querySelector('.left-cluster')!.append(ctrlTile);
 window.addEventListener('keydown',event=>{
-  if((event.code==='ControlLeft'||event.code==='ControlRight')&&!event.repeat){
+  if(active&&(event.code==='ControlLeft'||event.code==='ControlRight')&&!event.repeat){
     advancedTelemetry=!advancedTelemetry;ctrlTile.classList.toggle('pressed',advancedTelemetry);
     ctrlTile.setAttribute('aria-label','Advanced telemetry '+(advancedTelemetry?'on':'off'));
   }
@@ -610,14 +610,14 @@ function switchTablet(index?:number){
 }
 modeKey.onclick=()=>switchTablet();
 window.addEventListener('keydown',event=>{
-  if(event.code==='KeyM'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
+  if(active&&event.code==='KeyM'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
     event.preventDefault();
     switchTablet();
   }
 });
 // Target the actual moving displays. Leave the rest of the canvas free for head glances.
 canvas.addEventListener('pointerdown',event=>{
-  if(inspection.open||event.button!==0)return;
+  if(!active||inspection.open||event.button!==0)return;
   const hit=scene.pick(event.offsetX,event.offsetY,mesh=>hands.some(h=>h.tablet.screen===mesh),false,camera);
   if(!hit?.pickedMesh)return;
   const index=hands.findIndex(h=>h.tablet.screen===hit.pickedMesh);
@@ -677,7 +677,7 @@ const wristRockets=addWristRockets(scene,camera,hands.map(h=>h.hand),planetSyste
   if(attachedToTarget)velocity.addInPlace(delta);
 });
 window.addEventListener('keydown',event=>{
-  if(event.code!=='KeyR'||event.repeat||event.ctrlKey||event.metaKey||event.altKey)return;
+  if(!active||event.code!=='KeyR'||event.repeat||event.ctrlKey||event.metaKey||event.altKey)return;
   if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,[contenteditable="true"]'))return;
   event.preventDefault();navigation.hidden=!navigation.hidden;
 });
