@@ -1,78 +1,98 @@
-import { Engine, Scene, FreeCamera, Vector3, Quaternion, Matrix, Color3, Color4, MeshBuilder, StandardMaterial, HemisphericLight, DirectionalLight, TransformNode } from '@babylonjs/core';
+import { Engine, Scene, FreeCamera, Vector3, Quaternion, Matrix, Color3, Color4, HemisphericLight, DirectionalLight, TransformNode, type ShaderMaterial } from '@babylonjs/core';
 import './style.css';
-import { createAstronautBody } from './body';
-import { createMobileControls } from './mobile';
+import { createInspection } from './inspection';
+import { createFinish, inkSuit, createStation, createBond } from './hardware';
+import { createReflections } from './reflections';
+import { createGlove } from './gloves';
+import { createNoiseAtlas } from './surface';
+import { createSky } from './sky';
+import { createFlightEffects } from './effects';
+import { createAstronautBody, pilotEyeOffset, maxLookDown } from './body';
+import { createMobileControls, isMobileFlight } from './mobile';
 import { addWristRockets } from './rockets';
-import { createPlanetSystem, updatePlanetRotation } from './planets';
+import { updatePlanetRotation } from './planets';
+import { createCrossroads } from './crossroads';
+import { exits, type Region } from './passage';
 import { launchMomentum } from './recoil';
 import { createFlightTutorial } from './tutorial';
 import { createSuitCommentary } from './commentary';
-import { boxContact, ringContact, boxesContact, collisionImpulse } from './collision';
+import { boxContact, artifactContact, boxesContact, collisionImpulse, deckHalf, deckCenter,
+  rimRadius, rimTube } from './collision';
+import { RingField, thrustStep, gains } from './rings';
 
 const canvas=document.querySelector<HTMLCanvasElement>('#flight')!;
 const engine=new Engine(canvas,true),scene=new Scene(engine);
 scene.clearColor=new Color4(.003,.006,.015,1);
-const camera=new FreeCamera('eyes',Vector3.Zero(),scene);camera.inputs.clear();camera.minZ=.03;camera.fov=1.15;
+const camera=new FreeCamera('eyes',Vector3.Zero(),scene);camera.inputs.clear();camera.minZ=.03;
+function fitVisor(){
+  // Preserve the horizon and outer exits when the game shares a narrow
+  // desktop window with the editor. Wide screens keep the original lens.
+  const aspect=engine.getAspectRatio(camera);
+  camera.fov=Math.max(1.15,Math.min(1.53,2*Math.atan(.88/aspect)));
+}
+fitVisor();
 camera.updateUpVectorFromRotation=true;
 new HemisphericLight('ambient',new Vector3(0,1,0),scene).intensity=.18;
-const sunDirection=new Vector3(-.35,.75,.55).normalize();
+const sunDirection=new Vector3(-.54,.82,-.16).normalize();
 const sunlight=new DirectionalLight('system-sun',sunDirection.scale(-1),scene);
 sunlight.diffuse=new Color3(1,.94,.82);sunlight.intensity=1.4;
-function mat(name:string,color:string,glow=false){const m=new StandardMaterial(name,scene);m.diffuseColor=Color3.FromHexString(color);if(glow)m.emissiveColor=m.diffuseColor;return m;}
-const metal=mat('metal','#263a48'),white=mat('gloves','#d3d9db'),cyan=mat('cyan','#69efd4',true),gold=mat('gold','#efb75d',true);
-metal.specularColor=new Color3(.09,.11,.12);metal.specularPower=12;
-let seed=73;function rand(){seed=(seed*16807)%2147483647;return seed/2147483647;}
-const starWhite=mat('star-white','#d5e6ff',true),starBlue=mat('star-blue','#8cbcff',true),starWarm=mat('star-warm','#ffd6a1',true);
-const starMaterials=[starWhite,starBlue,starWarm].flatMap((source,i)=>[.22,.45,.75,1].map((brightness,j)=>{
-  const material=new StandardMaterial(`star-${i}-brightness-${j}`,scene);
-  material.disableLighting=true;material.emissiveColor=source.emissiveColor.scale(brightness);
-  material.specularColor=Color3.Black();return material;
-}));
-const starShell=new TransformNode('distant-stars',scene);
-const sun=MeshBuilder.CreateSphere('visible-system-sun',{diameter:5,segments:24},scene);
-sun.parent=starShell;sun.position=sunDirection.scale(450);sun.isPickable=false;
-const sunMaterial=new StandardMaterial('sun-emission',scene);sunMaterial.disableLighting=true;
-sunMaterial.emissiveColor=new Color3(1,.96,.82);sun.material=sunMaterial;
-function star(direction:Vector3,size:number,index:number){
-  const mesh=MeshBuilder.CreateSphere('star-'+index,{diameter:size,segments:4},scene);
-  mesh.parent=starShell;mesh.position=direction.normalize().scale(450);
-  mesh.material=starMaterials[(index%3)*4+(size>=.6?3:Math.floor(rand()*4))];mesh.isPickable=false;
-}
-for(let i=0;i<1800;i++){
-  const y=rand()*2-1,angle=rand()*Math.PI*2,r=Math.sqrt(1-y*y);
-  const category=rand();
-  const size=category>.985?.9+rand()*.5:category>.9?.4+rand()*.3:.12+rand()*.25;
-  star(new Vector3(r*Math.cos(angle),y,r*Math.sin(angle)),size,i);
-}
-// Distinct clusters provide rotational landmarks without drawing a navigation grid.
-for(let i=0;i<7;i++)star(new Vector3(-.5+i*.065,.32+Math.sin(i*1.3)*.08,1),.7,1000+i);
-for(let i=0;i<5;i++)star(new Vector3(.7+Math.sin(i)*.08,-.12+i*.055,1),.6,1100+i);
-const planet=MeshBuilder.CreateSphere('planet',{diameter:100,segments:48},scene);planet.position.set(90,-65,160);planet.material=mat('planet blue','#17496a');
-(planet.material as StandardMaterial).specularColor=Color3.Black();
-const planetSystem=createPlanetSystem(scene,planet);
-const positions=[new Vector3(0,0,12),new Vector3(10,4,22),new Vector3(-5,-3,32)];
-const anchors=positions.map((p,i)=>{const root=new TransformNode('anchor'+i,scene);root.position=p.clone();const box=MeshBuilder.CreateBox('platform',{width:3,height:.3+i*.45,depth:3},scene);box.parent=root;box.position.y=-1-i*.225;box.material=metal;const ring=MeshBuilder.CreateTorus('handhold',{diameter:1.4,thickness:.13},scene);ring.parent=root;ring.rotation.x=Math.PI/2;ring.material=cyan;return ring;});
+const compact=isMobileFlight();
+const atlas=createNoiseAtlas(scene,compact);
+const finish=createFinish(scene,atlas,sunDirection);
+
+const starShell=createSky(scene,sunDirection,atlas,compact);
+const crossroads=createCrossroads(scene,starShell,atlas,sunDirection,compact,finish);
+const {transit,planets:planetSystem}=crossroads;
+const positions=[new Vector3(0,0,12),new Vector3(.7,.09,18.45),new Vector3(-.72,-.08,24.9)];
+const anchors=positions.map((position,i)=>createStation(scene,finish,position,i));
 const cargo=anchors.map((ring,i)=>({root:ring.parent as TransformNode, mass:180+i*100,radius:0, velocity:Vector3.Zero(), spin:Vector3.Zero(), orientation:Quaternion.Identity(), visited:false}));
+const field=new RingField(cargo);
+const available=(i:number)=>cargo[i].root.isEnabled()&&!transit.falling(cargo[i]);
+const bonds=[createBond(scene,finish),createBond(scene,finish)];
+function illuminate(){
+  bonds.forEach(({root,shader},k)=>{
+    const i=field.linked[k],j=field.linked[k+1];
+    const on=j!==undefined&&available(i)&&available(j);
+    root.setEnabled(on);
+    if(on){
+      root.position.copyFrom(cargo[i].root.position);
+      root.rotationQuaternion=cargo[i].orientation;
+      shader.setFloat('phase',field.time);
+    }
+  });
+  anchors.forEach((ring,i)=>{
+    (ring.material as ShaderMaterial).setFloat('held',Number(held===i))
+      .setFloat('joined',field.includes(i)?1:field.pull[i])
+      .setFloat('pulse',field.flash[i]).setFloat('time',field.time);
+  });
+}
 function cargoHighlight(index:number,gripped:boolean){
-  if(index<3){anchors[index].material=gripped?gold:cyan;return;}
+  if(index<3)return;
   const mesh=cargo[index].root;
   if('renderOutline' in mesh){const fragment=mesh as import('@babylonjs/core').Mesh;fragment.renderOutline=gripped;fragment.outlineColor=Color3.FromHexString('#efb75d');fragment.outlineWidth=.035;}
 }
 const astronautMass=100;
 const helmet=document.querySelector<HTMLElement>('#helmet')!;
+// Shots follow the camera's center ray even during a head glance.
+helmet.append(document.querySelector('.cross')!);
 let impactFlash=0;
 function updateCollisionWarning(dt:number){
   impactFlash=Math.max(0,impactFlash-dt);
   let imminent=false;
   const danger=cargo.map((c,i)=>{
-    if(held===i||!c.root.isEnabled())return false;
+    if(held===i||field.paired(i,held)||!available(i))return false;
     const relative=velocity.subtract(c.velocity),offset=c.root.position.subtract(position);
     const speedSquared=relative.lengthSquared();
     if(speedSquared<1)return false;
     const distance=offset.length(),closing=Vector3.Dot(relative,offset)/Math.max(distance,.001);
     const time=Vector3.Dot(offset,relative)/speedSquared;
     // Predict a near pass in the next five seconds, rather than warning on speed alone.
-    const risk=closing>1&&time>0&&time<5&&offset.subtract(relative.scale(time)).length()<2.5;
+    if(closing<=1||time<=0||time>=5)return false;
+    const near=offset.subtract(relative.scale(time));
+    const risk=c.radius>0?near.length()<c.radius+.5:suitContacts.some(pt=>{
+      const local=rotate(rotate(pt,body).subtract(near),c.orientation.conjugate());
+      return !!artifactContact(local,i,.34);
+    });
     if(risk&&(distance<2.5||time<1.2))imminent=true;
     return risk;
   }).some(Boolean);
@@ -94,7 +114,32 @@ function formatMass(kg:number){
   const [scale,unit]=units.find(([scale])=>kg>=scale)??units[3];
   return `≈${(kg/scale).toLocaleString('en-US',{maximumFractionDigits:1})} ${unit}`;
 }
-const beacons=cargo.map(c=>{const marker=document.createElement('div');marker.className='edge-beacon';marker.innerHTML='<span class="beacon-chevron">›</span><span class="beacon-label"><span class="beacon-name"></span><br><span class="beacon-distance"></span><br><span class="beacon-rate"></span></span>';marker.querySelector('.beacon-name')!.textContent=formatMass(c.mass);navigation.append(marker);marker.title='Estimated mass: '+formatMass(c.mass);return marker;});
+const makeBeacon=(c:typeof cargo[number])=>{const marker=document.createElement('div');marker.className='edge-beacon';marker.innerHTML='<span class="beacon-chevron">›</span><span class="beacon-label"><span class="beacon-name"></span><br><span class="beacon-distance"></span><br><span class="beacon-rate"></span></span>';marker.querySelector('.beacon-name')!.textContent=formatMass(c.mass);navigation.append(marker);marker.title='Estimated mass: '+formatMass(c.mass);return marker;};
+const beacons=cargo.map(makeBeacon);
+function addCargo(c:typeof cargo[number]){
+  cargo.push(c);beacons.push(makeBeacon(c));
+}
+const gateMarkers=exits.map(()=>{
+  const marker=document.createElement('div');
+  marker.className='edge-beacon route';
+  marker.innerHTML='<span class="beacon-chevron">›</span><span class="route-tag"></span>';
+  navigation.append(marker);return marker;
+});
+const gainLabel=document.createElement('div');
+gainLabel.id='ring-gain';gainLabel.hidden=true;
+document.body.append(gainLabel);
+let gainTime=0;
+function showGain(stage:number){
+  gainTime=.94;
+  gainLabel.textContent='+'+gains[stage-1].toFixed(1)+' m/s';
+  gainLabel.classList.toggle('cascade',stage>1);
+}
+const crossingVeil=document.createElement('div');
+crossingVeil.id='crossing-veil';crossingVeil.hidden=true;
+const arrivalLabel=document.createElement('div');
+arrivalLabel.id='arrival';arrivalLabel.hidden=true;arrivalLabel.setAttribute('role','status');
+document.body.append(crossingVeil,arrivalLabel);
+let arrivalTime=0;
 function updateNavigation(){
   const w=canvas.clientWidth,h=canvas.clientHeight;
   const border=parseFloat(getComputedStyle(document.querySelector('#helmet')!).borderTopWidth);
@@ -107,20 +152,74 @@ function updateNavigation(){
     return cx*cx+cy*cy<=1;
   };
   const inverse=camera.rotationQuaternion!.conjugate(),tan=Math.tan(camera.fov/2),aspect=engine.getAspectRatio(camera);
+  gateMarkers.forEach((marker,i)=>{
+    const gate=transit.gates[i];
+    marker.hidden=!gate||transit.inTransit;
+    if(marker.hidden)return;
+    const rel=rotate(gate.center.subtract(camera.position),inverse);
+    const depth=Math.max(.001,Math.abs(rel.z)),dist=rel.length();
+    const x=rel.x/depth/tan/aspect*w/2,y=-rel.y/depth/tan*h/2;
+    const shown=rel.z>0&&inside(x,y);
+    const arrow=marker.querySelector<HTMLElement>('.beacon-chevron')!;
+    arrow.hidden=shown;
+    let px=x,py=y;
+    const tag=marker.querySelector<HTMLElement>('.route-tag')!;
+    if(shown){
+      const size=gate.radius*h/(2*tan*depth);
+      py+=size+18;
+      if(py>halfH-15)py=y-size-18;
+      if(Math.abs(py)>halfH-8){marker.hidden=true;return;}
+      px=Math.max(66-halfW,Math.min(halfW-66,px));
+    }else{
+      const angle=Math.hypot(x,y)<.01?Math.PI/2:Math.atan2(y,x);
+      const dx=Math.cos(angle),dy=Math.sin(angle);
+      let lo=0,hi=Math.hypot(w,h);
+      for(let j=0;j<16;j++){
+        const r=(lo+hi)/2;
+        if(inside(dx*r,dy*r))lo=r;else hi=r;
+      }
+      px=dx*lo;py=dy*lo;
+      arrow.style.transform='rotate('+angle+'rad)';
+    }
+    marker.style.left=w/2+px+'px';marker.style.top=h/2+py+'px';
+    marker.style.color=gate.white?['#a9edff','#d9c8ff','#ffd7aa'][i]:'#ffcb98';
+    tag.hidden=!shown&&gate.white&&i!==1;
+    tag.style.left=shown?'0px':-Math.sign(px)*Math.min(80,Math.abs(px))+'px';
+    tag.style.top=shown?'0px':-Math.sign(py)*Math.min(21,Math.abs(py))+'px';
+    const title=gate.white?gate.destination.toUpperCase():'HORIZON';
+    tag.textContent=title+'  '+dist.toFixed(1)+' m';
+  });
   cargo.forEach((c,i)=>{
     const delta=c.root.position.subtract(camera.position),local=rotate(delta,inverse);
     const depth=Math.max(Math.abs(local.z),.001);
     const x=local.x/depth/tan/aspect*w/2,y=-local.y/depth/tan*h/2;
     const marker=beacons[i];
     const distance=delta.length(),visible=local.z>0&&inside(x,y);
-    marker.hidden=!c.root.isEnabled()||distance<.1;
+    const group=field.linked;
+    const lead=group.length?(field.includes(held)?held:group[0]):-1;
+    marker.hidden=!available(i)||distance<.1||field.includes(i)&&i!==lead;
+    if(i<3&&!marker.hidden){
+      const name=marker.querySelector<HTMLElement>('.beacon-name')!;
+      const label=field.includes(i)?formatMass(field.mass(i)):formatMass(c.mass);
+      if(name.textContent!==label)name.textContent=label;
+    }
     if(marker.hidden)return;
     // Behind the astronaut, choose the shortest turn; exactly aft uses the lower edge.
-    const length=Math.hypot(x,y),dx=length>.001?x/length:0,dy=length>.001?y/length:1;
+    const length=Math.hypot(x,y);
+    // At the reticle, keep the readout to the right, clear of the lesson and rim.
+    const centered=visible&&length<46;
+    let dx=centered?-1:length>.001?x/length:0,dy=centered?0:length>.001?y/length:1;
+    // Stagger markers where the apertures line up in projection.
+    if(i<3&&visible&&length<.17*h){
+      const a=[2.7,.36,-2.5][i];
+      dx=Math.cos(a);dy=Math.sin(a);
+    }
     let markerX:number,markerY:number;
     if(visible){
       // Keep the ring clear: the chevron tip points toward its projected center.
-      markerX=x-dx*28;markerY=y-dy*28;
+      const projectedRadius=(c.radius||rimRadius+rimTube)*h/(2*depth*tan);
+      const clearance=(centered||i<3&&length<.17*h)?Math.max(32,Math.min(halfW-96,projectedRadius+12)):28;
+      markerX=x-dx*clearance;markerY=y-dy*clearance;
     }else{
       let lo=0,hi=Math.hypot(w,h);
       for(let step=0;step<20;step++){const mid=(lo+hi)/2;if(inside(dx*mid,dy*mid))lo=mid;else hi=mid;}
@@ -152,11 +251,23 @@ function releaseGrip(){
   held=-1;attached=false;latched=false;
   message.textContent='Released. Cargo and astronaut retain momentum.';
 }
+function withinReach(c:typeof cargo[number]){
+  if(!c.root.isEnabled()||transit.inTransit||transit.falling(c)||velocity.subtract(c.velocity).length()>=1)return false;
+  const offset=position.subtract(c.root.position);
+  if(offset.length()<2.5+c.radius)return true;
+  return !c.radius&&!!artifactContact(rotate(offset,c.orientation.conjugate()),cargo.indexOf(c),1.16);
+}
 function grab(){
   if(held>=0)return;
-  const index=cargo.findIndex(c=>c.root.isEnabled()&&Vector3.Distance(position,c.root.position)<2.5+c.radius&&velocity.subtract(c.velocity).length()<1);
+  let index=-1,nearest=Infinity;
+  cargo.forEach((c,i)=>{
+    if(!withinReach(c))return;
+    const distance=Vector3.Distance(position,c.root.position)-c.radius;
+    if(distance<nearest){nearest=distance;index=i;}
+  });
   if(index<0){message.textContent='Grab requires range < 2.5 m and relative speed < 1 m/s.';return;}
   const c=cargo[index],total=astronautMass+c.mass;
+  field.forget('pilot');field.forget(c);
   c.velocity=c.velocity.scale(c.mass/total).add(velocity.scale(astronautMass/total));
   c.spin=c.spin.scale(c.mass/total).add(rotate(angular,body).scale(astronautMass/total));
   gripOffset=rotate(position.subtract(c.root.position),c.orientation.conjugate());
@@ -166,17 +277,20 @@ function grab(){
   if(!c.visited){c.visited=true;checkpoint++;}
   message.textContent='Grip secured. Thrusters now move the combined mass. Release Space to let go; Enter secures the anchor.';
 }
+const suitContacts=[new Vector3(),new Vector3(0,-.4,0),new Vector3(0,-.8,0),
+  ...[-1,1].flatMap(s=>[new Vector3(s*.21,-1.22,.41),new Vector3(s*.28,-1.76,.47)])];
 function bumpStations(){
   if(held>=0)return;
-  // Three overlapping spheres approximate helmet, torso and legs.
+  // Suit-local contact samples include the two flexed legs.
   for(let i=0;i<cargo.length;i++){
-    const c=cargo[i],height=.3+i*.45;
-    if(!c.root.isEnabled())continue;
-    for(const y of [0,-.4,-.8]){
-      const sample=position.add(rotate(new Vector3(0,y,0),body));
+    const c=cargo[i];
+    if(!c.root.isEnabled()||transit.falling(c))continue;
+    if(Vector3.DistanceSquared(c.root.position,position)>36)continue;
+    for(const localPoint of suitContacts){
+      const sample=position.add(rotate(localPoint,body));
       const local=rotate(sample.subtract(c.root.position),c.orientation.conjugate());
       const distance=local.length();
-      const hit=c.radius>0?(distance<c.radius+.32?{normal:distance>1e-6?local.scale(1/distance):Vector3.Up(),depth:c.radius+.32-distance}:null):boxContact(local,new Vector3(0,-1-i*.225,0),new Vector3(1.5,height/2,1.5),.32)??ringContact(local,.32);
+      const hit=c.radius>0?(distance<c.radius+.32?{normal:distance>1e-6?local.scale(1/distance):Vector3.Up(),depth:c.radius+.32-distance}:null):artifactContact(local,i,.32);
       if(!hit)continue;
       const normal=rotate(hit.normal,c.orientation),invA=1/astronautMass,invB=1/c.mass,total=invA+invB;
       position.addInPlace(normal.scale((hit.depth+.001)*invA/total));
@@ -193,12 +307,27 @@ function bumpStations(){
   }
 }
 function collideCargo(){
-  const box=(i:number)=>({center:cargo[i].root.position.add(rotate(new Vector3(0,-1-i*.225,0),cargo[i].orientation)),half:new Vector3(1.5,(.3+i*.45)/2,1.5),orientation:cargo[i].orientation});
+  const box=(i:number)=>({center:cargo[i].root.position.add(rotate(deckCenter(i),cargo[i].orientation)),half:deckHalf(i),orientation:cargo[i].orientation});
   for(let a=0;a<cargo.length;a++)for(let b=a+1;b<cargo.length;b++){
     const ca=cargo[a],cb=cargo[b];
-    if(!ca.root.isEnabled()||!cb.root.isEnabled())continue;
+    if(!available(a)||!available(b)||field.paired(a,b))continue;
+    if(!ca.radius&&cb.radius){
+      // A loose fragment can pass through the opening. Resolve contact
+      // against the actual rim or deck instead of a solid bounding ball.
+      const delta=cb.root.position.subtract(ca.root.position);
+      if(delta.lengthSquared()>(6+cb.radius)**2)continue;
+      const hit=artifactContact(rotate(delta,ca.orientation.conjugate()),a,cb.radius);
+      if(hit){
+        const normal=rotate(hit.normal,ca.orientation);
+        const ma=ca.mass+(a===held?astronautMass:0),mb=cb.mass+(b===held?astronautMass:0);
+        ca.root.position.subtractInPlace(normal.scale(hit.depth*mb/(ma+mb)));
+        cb.root.position.addInPlace(normal.scale(hit.depth*ma/(ma+mb)));
+        collisionImpulse(ca.velocity,cb.velocity,normal,ma,mb);
+      }
+      continue;
+    }
     if(ca.radius>0||cb.radius>0){
-      const delta=cb.root.position.subtract(ca.root.position),distance=delta.length(),radius=(ca.radius||2.2)+(cb.radius||2.2);
+      const delta=cb.root.position.subtract(ca.root.position),distance=delta.length(),radius=ca.radius+cb.radius;
       if(distance<radius){
         const normal=distance>1e-6?delta.scale(1/distance):Vector3.Right(),ma=ca.mass+(held===a?astronautMass:0),mb=cb.mass+(held===b?astronautMass:0);
         const depth=radius-distance+.001;
@@ -207,23 +336,29 @@ function collideCargo(){
       }
       continue;
     }
+    if(Vector3.DistanceSquared(ca.root.position,cb.root.position)>118)continue;
+    const separation=cb.root.position.subtract(ca.root.position);
+    if(Math.abs(Vector3.Dot(separation,rotate(Vector3.Forward(),ca.orientation)))>4.1
+      &&Math.abs(Quaternion.Dot(ca.orientation,cb.orientation))>.999999)continue;
     let hit=boxesContact(box(a),box(b));
     // Ring rims use small spheres against the other base; their holes stay open.
     if(!hit)for(const [source,target] of [[a,b],[b,a]]){
       for(let k=0;k<32;k++){
         const angle=k*Math.PI/16;
-        const point=cargo[source].root.position.add(rotate(new Vector3(Math.cos(angle)*.7,Math.sin(angle)*.7,0),cargo[source].orientation));
+        const point=cargo[source].root.position.add(rotate(new Vector3(Math.cos(angle)*rimRadius,Math.sin(angle)*rimRadius,0),cargo[source].orientation));
         const targetBox=box(target);
         const local=rotate(point.subtract(targetBox.center),cargo[target].orientation.conjugate());
-        const contact=boxContact(local,Vector3.Zero(),targetBox.half,.08);
+        const contact=boxContact(local,Vector3.Zero(),targetBox.half,rimTube);
         if(contact){const n=rotate(contact.normal,cargo[target].orientation);hit={normal:source===a?n.scale(-1):n,depth:contact.depth};break;}
       }
       if(hit)break;
     }
-    if(!hit)for(let ka=0;ka<32&&!hit;ka++)for(let kb=0;kb<32;kb++){
-      const rim=(i:number,k:number)=>cargo[i].root.position.add(rotate(new Vector3(Math.cos(k*Math.PI/16)*.7,Math.sin(k*Math.PI/16)*.7,0),cargo[i].orientation));
-      const delta=rim(b,kb).subtract(rim(a,ka)),distance=delta.length();
-      if(distance<.16){hit={normal:distance>1e-8?delta.scale(1/distance):Vector3.Right(),depth:.16-distance};break;}
+    if(!hit)for(let k=0;k<48&&!hit;k++){
+      const theta=k*Math.PI/24;
+      const pt=rotate(new Vector3(Math.cos(theta)*rimRadius,Math.sin(theta)*rimRadius,0),ca.orientation);
+      const local=rotate(pt.subtract(separation),cb.orientation.conjugate());
+      const overlap=artifactContact(local,b,rimTube);
+      if(overlap)hit={normal:rotate(overlap.normal,cb.orientation).negate(),depth:overlap.depth};
     }
     if(!hit)continue;
     const ma=ca.mass+(held===a?astronautMass:0),mb=cb.mass+(held===b?astronautMass:0),invA=1/ma,invB=1/mb;
@@ -237,8 +372,10 @@ function collideCargo(){
   }
 }
 const suit=new TransformNode('suit',scene);
-const hands=[-1,1].map((side)=>{const hand=new TransformNode('hand',scene);hand.parent=suit;hand.position.set(side*.36,-.3,.65);const palm=MeshBuilder.CreateBox('palm',{width:.16,height:.11,depth:.23},scene);palm.parent=hand;palm.material=white;const fingers=[];for(let j=0;j<4;j++){const f=MeshBuilder.CreateBox('finger',{width:.032,height:.035,depth:.15},scene);f.parent=hand;f.position.set((j-1.5)*.039,0,.17);f.material=white;fingers.push(f);}const thumb=MeshBuilder.CreateBox('thumb',{width:.045,height:.04,depth:.12},scene);thumb.parent=hand;thumb.position.set(-side*.1,0,.04);thumb.material=white;const light=MeshBuilder.CreateSphere('contact',{diameter:.035},scene);light.parent=hand;light.position.set(-side*.055,.06,.15);light.material=cyan;light.setEnabled(false);return {hand,fingers,thumb,light};});
-const updateBody=createAstronautBody(scene,suit,hands.map(h=>h.hand));
+const hands=[-1,1].map(side=>createGlove(scene,suit,finish,side));
+const updateBody=createAstronautBody(scene,suit,finish,hands.map(h=>h.hand));
+inkSuit(scene,suit);
+const optics=createReflections(scene,camera,suit,hands,atlas,finish,sunDirection,compact,cargo.map(c=>c.root));
 const reassurance=document.createElement('div');reassurance.id='suit-reassurance';reassurance.hidden=true;
 reassurance.setAttribute('role','status');reassurance.setAttribute('aria-live','polite');document.body.append(reassurance);
 const calmMessages=[
@@ -364,32 +501,132 @@ function clearPlanetDebris(){
   if(held>=3)releaseGrip();
   cargo.splice(3).forEach(c=>c.root.dispose());beacons.splice(3).forEach(marker=>marker.remove());
 }
-button.addEventListener('click',clearPlanetDebris,true);
-function clear(){if(held>=0&&!latched)releaseGrip();keys.clear();mouseButtons.clear();looking=false;diagnostics=false;}
-function reset(){position=Vector3.Zero();velocity=Vector3.Zero();angular=Vector3.Zero();body=Quaternion.Identity();headX=headY=0;checkpoint=0;attached=false;held=-1;latched=false;diagnostics=false;cargo.forEach((c,i)=>{c.root.position.copyFrom(positions[i]);c.velocity.setAll(0);c.spin.setAll(0);c.orientation=Quaternion.Identity();c.root.rotationQuaternion=c.orientation;c.visited=false;anchors[i].material=cyan;});clear();message.textContent='Approach anchor 1 below 1 m/s. Hold Space within 2.5 m.';}
-button.onclick=()=>{active=true;paused=false;document.body.classList.add('running');button.textContent='RESET PRACTICE';reset();};
+
+function clear(){if(held>=0&&!latched)releaseGrip();keys.clear();mouseButtons.clear();touchGlance=undefined;looking=false;diagnostics=false;}
+function reset(){position=Vector3.Zero();velocity=Vector3.Zero();angular=Vector3.Zero();body=Quaternion.Identity();headX=headY=0;checkpoint=0;attached=false;held=-1;latched=false;diagnostics=false;cargo.forEach((c,i)=>{c.root.position.copyFrom(positions[i]);c.velocity.setAll(0);c.spin.setAll(0);c.orientation=Quaternion.Identity();c.root.rotationQuaternion=c.orientation;c.visited=false;});clear();message.textContent='Approach anchor 1 below 1 m/s. Hold Space within 2.5 m.';}
+let touchGlance:number|undefined;
+const inspection=createInspection(engine,atlas,canvas,()=>{
+  // Stop command inputs while the turntable owns the keyboard. Releasing
+  // Space still ends a temporary grip, and a latched anchor stays latched.
+  keys.clear();
+  mouseButtons.clear();
+  touchGlance=undefined;
+  looking=false;
+  diagnostics=false;
+});
+function startPractice(){
+  clearPlanetDebris();
+  active=true;
+  paused=false;
+  document.body.classList.add('running');
+  button.textContent='RESET PRACTICE';
+  reset();
+  flightTutorial.start();
+  suitCommentary.reset();
+  wristRockets.reset();
+  transit.reset(cargo);
+  crossroads.show('Pelagic',true);
+  crossroads.seed().forEach(addCargo);
+  field.reset();
+  arrivalTime=gainTime=0;impactFlash=0;
+  arrivalLabel.hidden=true;crossingVeil.hidden=true;
+}
+button.onclick=()=>{
+  if(active&&paused&&!compact){
+    paused=false;
+    button.textContent='RESET PRACTICE';
+  }else startPractice();
+};
 window.addEventListener('keydown',e=>{if(['Space','Enter','NumpadEnter','ControlLeft','ControlRight','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(!active)return;if(e.code==='Escape'&&!e.repeat){paused=!paused;clear();button.textContent=paused?'RESUME (ESC)':'RESET PRACTICE';}if(paused)return;if(e.code==='Tab')diagnostics=true;if(e.code==='Space'&&!e.repeat)grab();if((e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat){if(latched)releaseGrip();else{if(held<0)grab();if(held>=0){latched=true;message.textContent='Anchor latched. Enter detaches; Space can be released.';}}}keys.add(e.code);});
-window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Tab')diagnostics=false;if(e.code==='Space'&&held>=0&&!latched)releaseGrip();});window.addEventListener('blur',()=>{clear();paused=true;});document.addEventListener('visibilitychange',()=>{if(document.hidden){clear();paused=true;}});
-canvas.addEventListener('contextmenu',e=>e.preventDefault());canvas.addEventListener('pointerdown',e=>{if((e.button===0||e.button===2)&&active&&!paused){mouseButtons.add(e.button);looking=true;canvas.setPointerCapture(e.pointerId);}});canvas.addEventListener('pointermove',e=>{if(!looking)return;headY=Math.max(-1.05,Math.min(1.05,headY+e.movementX*.004));headX=Math.max(-.61,Math.min(.61,headX+e.movementY*.004));});window.addEventListener('pointerup',e=>{mouseButtons.delete(e.button);looking=mouseButtons.size>0;});canvas.addEventListener('pointercancel',()=>{mouseButtons.clear();looking=false;});
+window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Tab')diagnostics=false;if(e.code==='Space'&&held>=0&&!latched)releaseGrip();});
+function suspendFlight(){
+  if(!active)return;
+  clear();paused=true;
+  if(!compact)button.textContent='RESUME (ESC)';
+}
+window.addEventListener('blur',suspendFlight);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendFlight();});
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+let fingerX=0,fingerY=0;
+canvas.addEventListener('pointerdown',event=>{
+  if(!active||paused||inspection.open)return;
+  if(event.pointerType==='touch'){
+    if(touchGlance!==undefined)return;
+    touchGlance=event.pointerId;
+    fingerX=event.clientX;fingerY=event.clientY;
+  }else if(event.button===0||event.button===2)mouseButtons.add(event.button);
+  else return;
+  looking=true;
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener('pointermove',event=>{
+  if(!looking)return;
+  const touch=event.pointerType==='touch';
+  if(touch&&touchGlance!==event.pointerId)return;
+  const x=touch?(event.clientX-fingerX)*4/canvas.clientHeight:event.movementX*.004;
+  const y=touch?(event.clientY-fingerY)*4/canvas.clientHeight:event.movementY*.0055;
+  fingerX=event.clientX;fingerY=event.clientY;
+  headY=Math.max(-1.05,Math.min(1.05,headY+x));
+  headX=Math.max(-.61,Math.min(maxLookDown,headX+y));
+});
+function finishGlance(event:PointerEvent){
+  if(event.pointerType==='touch'){
+    if(event.pointerId===touchGlance)touchGlance=undefined;
+  }else if(event.type==='pointerup')mouseButtons.delete(event.button);
+  else mouseButtons.clear();
+  looking=mouseButtons.size>0||touchGlance!==undefined;
+}
+window.addEventListener('pointerup',finishGlance);
+canvas.addEventListener('pointercancel',finishGlance);
+canvas.addEventListener('lostpointercapture',finishGlance);
+const modeKey=document.createElement('button');
+modeKey.id='tablet-mode';
+modeKey.textContent='M';
+modeKey.title='M · Glove cameras / speed and spin';
+modeKey.setAttribute('aria-label',modeKey.title);
+modeKey.setAttribute('aria-pressed','false');
+document.querySelector('.right-keys')!.append(modeKey);
+function switchTablet(index?:number){
+  optics.toggle(index);
+  const data=optics.screens.filter(s=>!s.live).length;
+  actionLabels.KeyM=data===2?'Speed / spin':data===0?'Rear cameras':'Split view';
+  pressTimes.set('KeyM',performance.now());latestAction='KeyM';
+  modeKey.setAttribute('aria-pressed',data===0?'false':data===2?'true':'mixed');
+}
+modeKey.onclick=()=>switchTablet();
+window.addEventListener('keydown',event=>{
+  if(event.code==='KeyM'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
+    event.preventDefault();
+    switchTablet();
+  }
+});
+// Target the actual moving displays. Leave the rest of the canvas free for head glances.
+canvas.addEventListener('pointerdown',event=>{
+  if(inspection.open||event.button!==0)return;
+  const hit=scene.pick(event.offsetX,event.offsetY,mesh=>hands.some(h=>h.tablet.screen===mesh),false,camera);
+  if(!hit?.pickedMesh)return;
+  const index=hands.findIndex(h=>h.tablet.screen===hit.pickedMesh);
+  if(index<0)return;
+  event.stopImmediatePropagation();
+  event.preventDefault();
+  switchTablet(index);
+},true);
 const mobileControls=createMobileControls({
-  start:()=>{if(!active)button.click();else{paused=false;button.textContent='RESET PRACTICE';}},
+  start:()=>{if(!active)startPractice();else{paused=false;button.textContent='RESET PRACTICE';}},
   anchor:()=>{if(!active||paused)return;if(latched)releaseGrip();else{if(held<0)grab();if(held>=0)latched=true;}},
   release:()=>{if(held>=0&&!latched)releaseGrip();}
 });
-canvas.addEventListener('pointerdown',event=>{if(mobileControls.state.mobile&&event.pointerType==='touch')event.stopImmediatePropagation();},true);
 const flightTutorial=createFlightTutorial(mobileControls.state.mobile,()=>{
-  const target=cargo[0];target.root.position.copyFrom(position.add(rotate(new Vector3(0,0,4),body)));
+  const target=cargo.slice(0,3).find((_,i)=>available(i)&&!field.includes(i));
+  if(!target||transit.inTransit){flightTutorial.skipLesson();return;}
+  target.root.position.copyFrom(position.add(rotate(new Vector3(0,0,4),body)));
   target.velocity.setAll(0);target.spin.setAll(0);target.orientation=body.clone();target.root.rotationQuaternion=target.orientation;
   velocity.setAll(0);angular.setAll(0);
-});
-button.addEventListener('click',()=>flightTutorial.start());
+},startPractice);
 const suitCommentary=createSuitCommentary();
-button.addEventListener('click',()=>suitCommentary.reset());
-const wristRockets=addWristRockets(scene,camera,hands.map(h=>h.hand),planetSystem,()=>active&&!paused,fragment=>{
-  cargo.push(fragment);
-  const marker=beacons[0].cloneNode(true) as HTMLDivElement;
-  marker.classList.remove('attached-beacon');marker.querySelector('.beacon-name')!.textContent=formatMass(fragment.mass);
-  marker.title='Planet fragment · '+formatMass(fragment.mass);navigation.append(marker);beacons.push(marker);
+const effects=createFlightEffects(scene,atlas,matchMedia('(prefers-reduced-motion: reduce)').matches);
+const wristRockets=addWristRockets(scene,camera,hands.map(h=>h.hand),planetSystem,effects,()=>active&&!paused,fragment=>{
+  transit.add(fragment);addCargo(fragment);
 },direction=>{
   flightTutorial.recordShot();
   suitCommentary.recordShot();
@@ -405,21 +642,49 @@ const wristRockets=addWristRockets(scene,camera,hands.map(h=>h.hand),planetSyste
 },()=>cargo,target=>{
   const index=cargo.indexOf(target);
   if(index===held)releaseGrip();
-  target.root.setEnabled(false);target.velocity.setAll(0);target.spin.setAll(0);
+  field.forget(target);transit.remove(target);target.velocity.setAll(0);target.spin.setAll(0);
   if(index>=0)beacons[index].hidden=true;
 },(target,impulse)=>{
+  const hit=cargo.indexOf(target);
+  const linked=field.linked;
   const attachedToTarget=held>=0&&cargo[held]===target;
+  if(field.separate(hit,held)){
+    for(const i of linked){
+      const c=cargo[i];
+      effects.impact(c.root.position.add(rotate(new Vector3(0,-2.74,0),c.orientation)),.71);
+    }
+  }
   const delta=impulse.scale(1/(target.mass+(attachedToTarget?astronautMass:0)));
   target.velocity.addInPlace(delta);
   if(attachedToTarget)velocity.addInPlace(delta);
 });
-button.addEventListener('click',()=>wristRockets.reset());
 window.addEventListener('keydown',event=>{
   if(event.code!=='KeyR'||event.repeat||event.ctrlKey||event.metaKey||event.altKey)return;
   if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,[contenteditable="true"]'))return;
   event.preventDefault();navigation.hidden=!navigation.hidden;
 });
+function arrive(where:Region){
+  if(held>=0){
+    // Rebase the pair together so the grip has no jump on the next tick.
+    const c=cargo[held];
+    c.orientation=gripOrientation.conjugate();
+    c.root.rotationQuaternion=c.orientation;
+    c.root.position.copyFrom(rotate(gripOffset,c.orientation).negate());
+  }
+  body=Quaternion.Identity();angular.setAll(0);
+  headX=headY=impactFlash=0;
+  wristRockets.clearTransient();
+  crossroads.show(where);
+  field.clearPasses();
+  flightTutorial.skipLesson();
+  gainTime=0;arrivalTime=5;
+  arrivalLabel.textContent=where==='Interstice'?'INTERSTICE   /   Enter a white hole to cross over':where.toUpperCase();
+  arrivalLabel.hidden=false;
+}
+
 engine.runRenderLoop(()=>{
+inspection.render(!active||paused);
+if(inspection.open)return;
 const dt=Math.min(engine.getDeltaTime()/1000,.04);
 let thrust=Vector3.Zero(),turn=Vector3.Zero();
 mobileControls.update();
@@ -427,25 +692,26 @@ const mobile=mobileControls.state;
 if(mobile.portrait&&active&&!paused){paused=true;clear();}
 const braking=active&&!paused&&(keys.has('KeyS')||mobile.brake);
 if(active&&!paused){
-  if((keys.has('Space')||mobile.grab)&&held<0&&cargo.some(c=>c.root.isEnabled()&&Vector3.Distance(position,c.root.position)<2.5+c.radius&&velocity.subtract(c.velocity).length()<1))grab();
+  if((keys.has('Space')||mobile.grab)&&held<0&&cargo.some(withinReach))grab();
   if(!looking){headX*=Math.exp(-dt*7);headY*=Math.exp(-dt*7);}
   if(!diagnostics&&!braking){
     thrust=new Vector3(axis('KeyD','KeyA')+mobile.x,Number(keys.has('KeyZ')||keys.has('ShiftLeft')||keys.has('ShiftRight'))-Number(keys.has('KeyC'))+mobile.up-mobile.down,axis('KeyW','KeyX')+mobile.z);
     if(thrust.length()>1)thrust.normalize();
     turn=new Vector3(axis('ArrowDown','ArrowUp'),axis('ArrowRight','ArrowLeft'),axis('KeyQ','KeyE')+mobile.roll);
   }
-  const steps=Math.max(1,Math.ceil(dt*Math.max(velocity.length(),...cargo.map(c=>c.velocity.length()))/.08));
+  const fastest=cargo.reduce((speed,c)=>c.root.isEnabled()?Math.max(speed,c.velocity.length()):speed,velocity.length());
+  const steps=Math.max(1,Math.ceil(dt*fastest/.08));
   const step=dt/steps;
   for(let substep=0;substep<steps;substep++){
   const worldThrust=rotate(thrust,body);
   if(held<0){
-    velocity.addInPlace(worldThrust.scale(step*1.2));angular.addInPlace(turn.scale(step*.6));
+    thrustStep(velocity,worldThrust,step*1.2);angular.addInPlace(turn.scale(step*.6));
     if(braking){velocity.scaleInPlace(Math.exp(-step*1.8));angular.scaleInPlace(Math.exp(-step*2.8));}
     body=body.multiply(Quaternion.RotationYawPitchRoll(angular.y*step,angular.x*step,angular.z*step)).normalize();
     position.addInPlace(velocity.scale(step));
   }else{
     const c=cargo[held],response=astronautMass/(astronautMass+c.mass);
-    c.velocity.addInPlace(worldThrust.scale(step*1.2*response));
+    thrustStep(c.velocity,worldThrust,step*1.2*response);
     c.spin.addInPlace(rotate(turn,body).scale(step*.6*response));
     if(braking){c.velocity.scaleInPlace(Math.exp(-step*1.8*response));c.spin.scaleInPlace(Math.exp(-step*2.8*response));}
   }
@@ -456,27 +722,56 @@ if(active&&!paused){
     if(speed>0)c.orientation=Quaternion.RotationAxis(c.spin.scale(1/speed),speed*step).multiply(c.orientation).normalize();
     c.root.rotationQuaternion=c.orientation;
   });
+  field.dock(step,held,available);
   collideCargo();
   bumpStations();
   if(held>=0){
     const c=cargo[held],offset=rotate(gripOffset,c.orientation);
     position=c.root.position.add(offset);body=c.orientation.multiply(gripOrientation);
     velocity=c.velocity.add(Vector3.Cross(c.spin,offset));angular=rotate(c.spin,body.conjugate());
-  }  }
+  }
+  if(held<0&&!transit.inTransit){
+    const stage=field.pass('pilot',{position,velocity},.32,available);
+    if(stage)showGain(stage);
+  }
+  for(let i=3;i<cargo.length;i++){
+    const c=cargo[i];
+    if(available(i)){
+      const stage=field.pass(c,{position:c.root.position,velocity:c.velocity},c.radius,available);
+      if(stage&&held===i)showGain(stage);
+    }
+  }
+  const destination=transit.step(step,{position,velocity},held<0?undefined:cargo[held]);
+  if(field.linked.some(i=>transit.falling(cargo[i])||transit.location(cargo[i])!==transit.location(cargo[field.linked[0]])))field.unlink();
+  if(destination){arrive(destination);break;}
+  }
+  gainTime=Math.max(0,gainTime-dt);
+  arrivalTime=Math.max(0,arrivalTime-dt);
 }
-
+gainLabel.hidden=gainTime<=0||navigation.hidden;
+if(!gainLabel.hidden)gainLabel.style.opacity=String(Math.min(1,gainTime*3));
+crossroads.advance(paused?0:dt);
+crossingVeil.hidden=transit.fade<=0;
+if(!crossingVeil.hidden)crossingVeil.style.opacity=String(transit.fade);
+arrivalLabel.hidden=arrivalTime<=0;
+if(arrivalTime>0)arrivalLabel.style.opacity=String(Math.min(1,arrivalTime)*Math.min(1,(5-arrivalTime)*1.8));
 updateKeyboard();
 flightStatus.textContent=attached?'ANCHORED':velocity.length()<.02&&angular.length()<.005?'STABLE':'DRIFTING';
 updateMotionReadout();
 if(!active)impactFlash=0;
 updateCollisionWarning(paused?0:dt);
 starShell.position.copyFrom(position);
-suit.position.copyFrom(position);suit.rotationQuaternion=body;camera.position.copyFrom(position);camera.rotationQuaternion=body.multiply(Quaternion.RotationYawPitchRoll(headY,headX,0));hud.style.transform=`translate(${-headY*350}px,${headX*350}px)`;
-hands.forEach((h,i)=>{const engaged=i===0?thrust.length()>0:turn.length()>0;h.light.setEnabled(engaged||braking);h.hand.position.set((i===0?-.36:.36)+(i===0?thrust.x*.08:0),-.3+(i===0?thrust.y*.08:0),.65+(i===0?thrust.z*.08:0));h.hand.rotation.set(i===1?turn.x*.3:0,i===1?turn.y*.3:0,i===1?turn.z*.3:0);h.fingers.forEach((f,j)=>f.rotation.x=braking?1.4:engaged&&j===0?.85:0);h.thumb.rotation.y=engaged||braking?(i===0?-.7:.7):0;});reassurance.hidden=!diagnostics;
+suit.position.copyFrom(position);suit.rotationQuaternion=body;camera.position.copyFrom(position).addInPlace(pilotEyeOffset(headX).applyRotationQuaternion(body));camera.rotationQuaternion=body.multiply(Quaternion.RotationYawPitchRoll(headY,headX,0));hud.style.transform=`translate(${-headY*350}px,${headX*350}px)`;
+document.body.classList.toggle('looking-down',headX>.43);
+hands.forEach(h=>h.pose(dt,thrust,turn,braking,held>=0));
+reassurance.hidden=!diagnostics;
 updateBody();
+illuminate();
+optics.update(velocity.length(),angular.length());
 updateNavigation();
 flightTutorial.update(dt,{active,paused,speed:velocity.length(),spin:angular.length(),thrust:thrust.length(),braking,held:held>=0});
-suitCommentary.update(dt,{active,paused,thrust:thrust.length(),turn:turn.length(),speed:velocity.length(),spin:angular.length(),distance:position.length(),outwardSpeed:Vector3.Dot(position,velocity)/Math.max(position.length(),.001),destroyed:planetSystem.filter(p=>!p.mesh.isEnabled()).length+cargo.filter(c=>!c.root.isEnabled()).length,allPlanetsDestroyed:planetSystem.every(p=>!p.mesh.isEnabled())});
+const losses=crossroads.losses();
+suitCommentary.update(dt,{active,paused,thrust:thrust.length(),turn:turn.length(),speed:velocity.length(),spin:angular.length(),distance:position.length(),outwardSpeed:Vector3.Dot(position,velocity)/Math.max(position.length(),.001),destroyed:losses.destroyed+cargo.filter(c=>!transit.location(c)).length,allPlanetsDestroyed:losses.empty});
 if(active&&!paused)updatePlanetRotation(planetSystem,dt);
-const nextCargo=cargo.find(c=>!c.visited);const distance=nextCargo?Vector3.Distance(position,nextCargo.root.position):0;goal.textContent=checkpoint===3?'ALL ANCHORS VISITED':`ANCHOR ${checkpoint+1} / 3 · ${distance.toFixed(1)} m`;telemetry.textContent=`${paused?'PAUSED · ESC TO RESUME':attached?`${latched?'ANCHORED':'GRIPPING'} · ${cargo[held].mass+astronautMass} kg`:'FREE DRIFT'} | ${velocity.length().toFixed(2)} m/s | ${(angular.length()*180/Math.PI).toFixed(1)} °/s`;const reachable=cargo.some(c=>Vector3.Distance(position,c.root.position)<2.5&&velocity.subtract(c.velocity).length()<1);gesture.textContent=attached?(latched?'ENTER · DETACH ANCHOR':'RELEASE SPACE · LET GO / ENTER · ANCHOR'):reachable?'HOLD SPACE · GRAB / ENTER · ANCHOR':diagnostics?'PALM DISPLAY · FLIGHT DISENGAGED':braking?'BOTH FISTS · STABILIZING':thrust.length()||turn.length()?'PINCH ENGAGED · THRUST ACTIVE':looking?'HEAD GLANCE HELD':'HANDS NEUTRAL · THRUST OFF';scene.render();});
-window.addEventListener('resize',()=>engine.resize());
+const nextCargo=cargo.find(c=>c.root.isEnabled()&&!c.visited);const distance=nextCargo?Vector3.Distance(position,nextCargo.root.position):0;goal.textContent=checkpoint===3?'ALL ANCHORS VISITED':`ANCHOR ${checkpoint+1} / 3 · ${distance.toFixed(1)} m`;telemetry.textContent=`${paused?'PAUSED · ESC TO RESUME':attached?`${latched?'ANCHORED':'GRIPPING'} · ${cargo[held].mass+astronautMass} kg`:'FREE DRIFT'} | ${velocity.length().toFixed(2)} m/s | ${(angular.length()*180/Math.PI).toFixed(1)} °/s`;const reachable=cargo.some(withinReach);gesture.textContent=attached?(latched?'ENTER · DETACH ANCHOR':'RELEASE SPACE · LET GO / ENTER · ANCHOR'):reachable?'HOLD SPACE · GRAB / ENTER · ANCHOR':diagnostics?'PALM DISPLAY · FLIGHT DISENGAGED':braking?'BOTH FISTS · STABILIZING':thrust.length()||turn.length()?'PINCH ENGAGED · THRUST ACTIVE':looking?'HEAD GLANCE HELD':'HANDS NEUTRAL · THRUST OFF';scene.render();});
+window.addEventListener('resize',()=>{engine.resize();fitVisor();});

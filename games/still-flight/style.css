@@ -153,3 +153,185 @@ kbd.pressed{background:#91e9df;color:#06131a;box-shadow:0 0 16px #91e9df55}
 @media(max-width:700px){.ctrl-key{left:calc(50% - 66px);width:32px;font-size:8px}}
 @media(max-width:700px){#motion-readout{font-size:9px;gap:12px;width:82vw}.motion-heading{font-size:8px;letter-spacing:.5px}.motion-axes{gap:5px}}
 @media(max-width:700px){#suit-reassurance{left:8%;width:38vw;padding:12px;font-size:12px}}
+
+/* Preserve the silhouette of the instruments and the legibility of thin strokes
+   when the sun, a bright limb or a glove passes behind the visor. */
+#helmet {
+  background: radial-gradient(ellipse,transparent 48%,#040b1673 92%);
+  box-shadow: 0 0 0 100vmax #000,inset 0 0 0 1px #3e596b88,
+              inset 0 0 0 5px #080f1ac9,inset 0 0 98px 30px #01040bc9;
+}
+#game-title {box-shadow:0 1px 0 #3e596b88,0 5px 14px #02060d99}
+#helmet>.cross {
+  top:50%;left:50%;transform:translate(-50%,-50%);font-size:0;
+  width:15px;height:15px;color:#9deedd;filter:drop-shadow(0 0 3px #041722);
+}
+.cross::before,.cross::after {
+  content:"";position:absolute;left:0;top:6.5px;width:100%;height:2px;
+  background:linear-gradient(90deg,currentColor 34%,transparent 34% 66%,currentColor 66%);
+}
+.cross::after {transform:rotate(90deg)}
+#drift-instrument {filter:drop-shadow(0 1px 2px #000) drop-shadow(0 0 3px #010811)}
+.drift-dial,.axial-track,.roll-gauge .axis-track {background-color:#02091180}
+.drift-dial:not(.gauge-moving),.axial-track:not(.gauge-moving),.roll-gauge .axis-track:not(.gauge-moving) {border-color:#87cfcd99}
+.edge-beacon .beacon-label,#motion-readout,#rocket-status,.mobile-status {
+  text-shadow:0 1px 2px #000,0 0 4px #000,0 0 8px #001421;
+}
+.edge-beacon .beacon-label {opacity:1;font-variant-numeric:tabular-nums}
+.beacon-chevron {filter:drop-shadow(0 1px 2px #000)}
+kbd:not(.pressed),.mouse-outline,.tutorial-actions button,#fire-rockets,#mobile-controls button:not(.pressed){
+  background:#031018bd;
+  text-shadow:0 1px 3px #010409;
+}
+.tutorial-actions button:hover,#fire-rockets:hover {border-color:#95f1dc;background:#102c35}
+#suit-message-stack #flight-tutorial,#suit-message-stack #suit-commentary {
+  background:linear-gradient(112deg,#05121def,#030912d9);
+  border-color:#71cfc25c;
+  box-shadow:inset 0 1px 0 #b1fffc0a,0 6px 20px #0003;
+}
+body:not(.mobile-flight) {--lesson-y:clamp(252px,calc(50vh - 184px),360px)}
+body:not(.mobile-flight) #suit-message-stack {top:var(--lesson-y)}
+body:not(.mobile-flight) #tutorial-controls {top:calc(var(--lesson-y) - 34px)}
+body:not(.mobile-flight):has(#motion-readout:not([hidden])) {--lesson-y:max(336px,min(360px,32vh))}
+body:not(.mobile-flight) #rocket-status {top:207px}
+body:not(.mobile-flight):has(#motion-readout:not([hidden])) #rocket-status {top:284px}
+@media(min-width:900px) and (max-height:850px) {
+  body:not(.mobile-flight) #suit-message-stack,body:not(.mobile-flight) #tutorial-controls {
+    left:auto;right:7vw;transform:none;
+  }
+  body:not(.mobile-flight) #suit-message-stack {top:112px;width:min(380px,calc(43vw - 165px))}
+  body:not(.mobile-flight) #tutorial-controls {top:78px}
+  body:not(.mobile-flight) #flight-tutorial {font-size:12px;line-height:1.45}
+  body:not(.mobile-flight):has(#motion-readout:not([hidden])) #suit-message-stack {width:clamp(215px,calc(46vw - 230px),380px);right:4vw}
+}
+@media(max-width:899px) and (max-height:850px) {
+  body:not(.mobile-flight) #suit-message-stack {width:min(530px,78vw)}
+  body:not(.mobile-flight) #flight-tutorial {font-size:12px;line-height:1.4;padding:8px 12px}
+  body:not(.mobile-flight) .tutorial-copy {min-height:0;margin:4px 0}
+  body:not(.mobile-flight) #drift-instrument {top:76px;transform:translateX(-50%) scale(.78);transform-origin:top}
+  body:not(.mobile-flight):has(#motion-readout[hidden]) {--lesson-y:201px}
+  body:not(.mobile-flight):has(#motion-readout[hidden]) #rocket-status {top:calc(50% + 85px)}
+}
+@media(max-height:500px) and (orientation:landscape) {
+  .mobile-flight #suit-message-stack {top:59px;left:auto;right:6%;transform:none;width:min(340px,calc(44vw - 108px))}
+  .mobile-flight #tutorial-controls {top:29px;right:12%}
+  .mobile-flight #rocket-status {top:114px;width:28vw;font-size:9px}
+  .mobile-flight #suit-commentary {line-height:1.28}
+  .mobile-flight .mobile-holds {gap:6px}
+  .mobile-flight #mobile-controls .mobile-holds button {padding:8px 10px}
+}
+
+/* Inside the collar. Leave the warning vignette and the flight glass clear. */
+#helmet {
+  border-color:#151d2b;
+  box-shadow:0 0 0 100vmax #000,inset 0 0 0 1px #907f6b,inset 0 0 0 4px #0b0f18,
+             inset 0 0 0 5px #353743,inset 0 0 85px 22px #01040bad;
+}
+#game-title {
+  background:linear-gradient(90deg,#111824,#202533 16% 84%,#111824);
+  border-bottom:2px solid #a13b30;
+  box-shadow:0 1px 1px #030711,0 5px 14px #02060d99;
+  color:#eee2ce;text-shadow:0 1px 4px #050b10;
+}
+#game-title::before,#game-title::after {
+  content:'';position:absolute;top:52%;left:10%;width:4px;height:4px;
+  border-radius:50%;background:#080c13;box-shadow:0 1px 0 #ffffff44;
+}
+#game-title::after{right:10%;left:auto}
+.mobile-flight #game-title::before,.mobile-flight #game-title::after{display:none}
+#inspect {
+  position:fixed;right:24px;bottom:17px;z-index:7;
+  border:1px solid #e2d4bd66;border-radius:7px;background:#0c111bf2;
+  padding:8px 12px;color:#f1e5d2;font:11px monospace;letter-spacing:.08em;
+  text-transform:uppercase;width:auto;
+}
+#inspect span{margin-left:7px;color:#b7bac5}
+#inspect:hover{border-color:#eee2ce}
+.mobile-flight #inspect{bottom:auto;top:14px;right:5%;padding:10px}
+@media(max-height:500px){
+  .mobile-flight #inspect{top:10px;right:4%;bottom:auto;font-size:10px;padding:9px}
+  .mobile-flight:has(#inspect:not([hidden])) #tutorial-controls{right:calc(4% + 106px);top:13px}
+}
+.mobile-flight #inspect span{display:none}
+@media(max-width:620px){body:not(.mobile-flight) #inspect{right:12px;font-size:9px;padding:8px 5px}}
+body.inspecting>:not(#inspection,#flight,#rotate-phone){display:none!important}
+body.inspecting canvas{cursor:grab;outline:none}
+body.inspecting canvas:active{cursor:grabbing}
+#inspection{
+  position:fixed;inset:0;z-index:10;pointer-events:none;
+  color:#302f32;text-transform:uppercase;user-select:none;
+}
+#inspection header{position:absolute;top:3%;left:4%;display:flex;align-items:center;gap:18px}
+#inspection strong{font:700 18px system-ui;letter-spacing:.58em}
+#inspection header span,#inspection small{font:11px monospace;letter-spacing:.16em}
+#inspection small{position:absolute;left:4%;bottom:4%;color:#625b55}
+#inspection nav{position:absolute;bottom:1.8%;left:50%;transform:translateX(-50%);white-space:nowrap}
+#inspection button{
+  background:transparent;pointer-events:auto;border:1px solid transparent;
+  width:auto;color:inherit;text-transform:uppercase;letter-spacing:.12em;
+  padding:10px 13px;font:600 11px system-ui;border-radius:5px;cursor:pointer;
+}
+#inspection [data-close]{position:absolute;top:2.2%;right:4%;border-color:#39353a66}
+#inspection [data-zoom]{color:#8e3027}
+#inspection button:hover,#inspection button:focus-visible{background:#282934;color:#fff8ea}
+@media(max-width:820px),(max-height:620px){
+  #inspection small,#inspection header span{display:none}
+  #inspection nav{bottom:0}
+  #inspection button{font-size:10px;padding:8px}
+  #inspection [data-close]{top:1%;border:0}
+  #inspection strong{font-size:13px}
+}
+@media(max-width:450px){#inspection button{font-size:9px;padding:10px 5px;letter-spacing:.04em}}
+/* Keep the latch clear when the pilot checks the chest plate. */
+.looking-down .center-keys{opacity:.16}
+.looking-down .center-keys:has(.pressed:not(.mouse-left,.mouse-right)){opacity:1}
+#inspection[hidden],#inspect[hidden]{display:none}
+#tablet-mode{
+  position:absolute;top:0;right:0;width:38px;height:36px;border:1px solid #91e9df99;
+  background:#031018bd;color:#91e9df;border-radius:8px;padding:0;font:600 12px monospace;
+}
+#tablet-mode[aria-pressed=true]{background:#91e9df;color:#06131a}
+#tablet-mode[aria-pressed=mixed]{background:linear-gradient(135deg,#24606a 50%,#031018 50%)}
+@media(max-width:700px){#tablet-mode{width:26px;height:28px;font-size:11px}}
+/* Let taps between HUD controls reach the displays on the moving gloves. */
+body:not(.mobile-flight)>aside,
+.mobile-flight #mobile-controls{pointer-events:none}
+#start,#tablet-mode,.mobile-flight #mobile-controls button{pointer-events:auto}
+@media(max-height:820px){
+  body:not(.mobile-flight) .keyboard-footer{transform:scale(.82);transform-origin:bottom center}
+}
+@media(max-height:670px){
+  body:not(.mobile-flight) .keyboard-footer{transform:scale(.7)}
+}
+.route .route-tag {
+  position:absolute;transform:translate(-50%,-50%);white-space:nowrap;
+  font:600 10px/1.2 monospace;letter-spacing:.12em;text-shadow:0 1px 3px #000,0 0 6px #000;
+}
+#arrival {
+  position:fixed;top:64%;left:50%;transform:translateX(-50%);max-width:85vw;
+  color:#e6faff;font:500 clamp(10px,1.3vw,13px)/1.6 monospace;letter-spacing:.12em;
+  text-align:center;text-shadow:0 0 6px #040a18,0 1px 3px #000;pointer-events:none;
+}
+#crossing-veil{
+  position:fixed;inset:0;pointer-events:none;z-index:12;
+  background:radial-gradient(ellipse,#e6f7ff 0%,#acbcff 15%,#3f4681 42%,#101028 73%,#050811);
+}
+.looking-down #edge-navigation {opacity:.16}
+.looking-down .keyboard-footer:not(:hover) {opacity:.25}
+.looking-down #suit-message-stack:not(:hover){opacity:.12}
+@media(max-height:520px){.route .route-tag{font-size:9px}#arrival{top:65%;width:78vw}}
+@media(prefers-reduced-motion:reduce){#crossing-veil{background:#060918}}
+.looking-down #tutorial-controls:not(:hover){opacity:.2}
+.looking-down #drift-instrument{opacity:.36}
+.looking-down #suit-message-stack{pointer-events:none}
+.looking-down #suit-message-stack #flight-tutorial{pointer-events:none}
+#ring-gain{
+  position:fixed;left:50%;top:56%;transform:translateX(-50%);pointer-events:none;
+  font:600 13px/1.3 monospace;color:#a8ffff;letter-spacing:.14em;
+  text-shadow:0 2px 3px #060619,0 0 8px #34d5ce;
+}
+#ring-gain.cascade{color:#e4d3ff;text-shadow:0 2px 3px #060619,0 0 9px #9665ff}
+
+
+
+

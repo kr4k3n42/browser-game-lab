@@ -1,7 +1,11 @@
 import { Quaternion, Vector3 } from '@babylonjs/core';
 
+export function isMobileFlight(){
+  return matchMedia('(pointer:coarse)').matches||new URLSearchParams(location.search).has('mobile');
+}
+
 export function createMobileControls(actions:{start:()=>void;anchor:()=>void;release:()=>void}){
-  const mobile=matchMedia('(pointer:coarse)').matches||new URLSearchParams(location.search).has('mobile');
+  const mobile=isMobileFlight();
   const state={mobile,portrait:false,x:0,z:0,roll:0,up:0,down:0,brake:false,grab:false};
   if(!mobile)return {state,update:()=>{}};
   document.body.classList.add('mobile-flight');
@@ -78,4 +82,3 @@ export function createMobileControls(actions:{start:()=>void;anchor:()=>void;rel
     state.roll=response(relative.z*factor);
   }};
 }
-

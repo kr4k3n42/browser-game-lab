@@ -1,0 +1,143 @@
+import { Mesh, Scene, ShaderMaterial, TransformNode, VertexData, type BaseTexture } from '@babylonjs/core';
+import { Part, graphite, rubber, ceramic, ivory, red, alloy } from './hardware.ts';
+
+// The instrument face uses actual screen geometry. The markings stay sharp
+// when the hand comes close to the visor or appears in a deck mirror.
+const center=.018, level=.063, half=.052, cut=.008;
+const glass=`
+precision highp float;
+varying vec2 xy;
+uniform sampler2D feed;
+uniform float cameraMode,reading,side;
+float line(vec2 p,vec2 a,vec2 b){
+  vec2 ab=b-a;
+  float d=length(p-a-ab*clamp(dot(p-a,ab)/dot(ab,ab),0.,1.));
+  return 1.-smoothstep(.016,.042,d);
+}
+float digit(vec2 p,float value){
+  float n=mod(floor(value),10.);
+  float d=0.;
+  if(n!=1.&&n!=4.)d=max(d,line(p,vec2(-.09,.20),vec2(.09,.20)));
+  if(n!=1.&&n!=2.&&n!=3.&&n!=7.)d=max(d,line(p,vec2(-.1,.19),vec2(-.1,.02)));
+  if(n!=5.&&n!=6.)d=max(d,line(p,vec2(.1,.19),vec2(.1,.02)));
+  if(n!=0.&&n!=1.&&n!=7.)d=max(d,line(p,vec2(-.09,0.),vec2(.09,0.)));
+  if(n==0.||n==2.||n==6.||n==8.)d=max(d,line(p,vec2(-.1,-.19),vec2(-.1,-.02)));
+  if(n!=2.)d=max(d,line(p,vec2(.1,-.19),vec2(.1,-.02)));
+  if(n!=1.&&n!=4.&&n!=7.)d=max(d,line(p,vec2(-.09,-.20),vec2(.09,-.20)));
+  return d;
+}
+void main(){
+  vec2 p=xy;
+  vec2 q=abs(p);
+  float edge=max(max(q.x,q.y),1.+.707107*(q.x+q.y-${(2-cut/half).toFixed(4)}));
+  vec3 aqua=vec3(.51,.93,.95);
+  vec3 col=vec3(.008,.028,.057);
+  // Recessed glass with a fine inner border and four framing marks.
+  float border=1.-smoothstep(.008,.027,abs(edge-.936));
+  col+=aqua*border*.32;
+  if(cameraMode>.5){
+    // A horizontal flip puts a target to the pilot's left on screen left.
+    vec2 uv=vec2(.5)+p*vec2(-.49,.49);
+    vec3 view=texture2D(feed,uv).rgb;
+    col+=pow(max(view,vec3(0.)),vec3(.74))*1.21*(1.-smoothstep(.85,.985,edge));
+    float frame=max(line(q,vec2(.51,.64),vec2(.65,.64)),line(q,vec2(.65,.64),vec2(.65,.49)));
+    col+=aqua*frame*.85;
+    col+=vec3(.98,.23,.13)*(1.-smoothstep(.046,.078,length(p-vec2(side*.78,.78))));
+    col+=aqua*.82*line(p,vec2(-.19,-.78),vec2(.19,-.78));
+  }else{
+    bool decimal=reading<99.95;
+    float v=min(999.,floor(reading*(decimal?10.:1.)+.5));
+    vec2 text=p/1.25+vec2(v<100. ? .163 : 0.,0.);
+    float lcd=digit(text-vec2(.354,0.),v);
+    lcd=max(lcd,digit(text+vec2(.033,0.),floor(v/10.)));
+    if(v>=100.)lcd=max(lcd,digit(text+vec2(.36,0.),floor(v/100.)));
+    if(decimal)lcd=max(lcd,1.-smoothstep(.03,.052,length(text-vec2(.154,-.19))));
+    // Compact m/s and degrees/s legends.
+    vec2 u=(p+vec2(0.,.47))*1.45;
+    float units=line(u,vec2(-.08,-.12),vec2(.024,.13));
+    units+=line(u,vec2(.212,.102),vec2(.074,.102));
+    units+=line(u,vec2(.074,.102),vec2(.074,.001));
+    units+=line(u,vec2(.074,0.),vec2(.205,0.));
+    units+=line(u,vec2(.205,0.),vec2(.205,-.102));
+    units+=line(u,vec2(.205,-.102),vec2(.064,-.102));
+    if(side<0.){
+      units+=line(u,vec2(-.34,.085),vec2(-.123,.085));
+      for(int i=0;i<3;i++){
+        vec2 a=vec2(-.34+.108*float(i),.085);
+        units+=line(u,a,a-vec2(0.,.19));
+      }
+    }else units+=1.-smoothstep(.018,.041,abs(length(u-vec2(-.182,.066))-.064));
+    col+=aqua*min(units,1.)*.84;
+    float fill=clamp(reading/(side<0.?10.:45.),0.,1.);
+    float bar=line(p,vec2(-.68,-.737),vec2(.68,-.737));
+    bar*=mix(.15,1.,step(p.x,1.36*fill-.68));
+    // An axial arrow for speed, a curved arrow for spin.
+    vec2 glyphPos=p-vec2(0.,.546);
+    float glyph=side<0.?line(vec2(abs(glyphPos.x),glyphPos.y),vec2(0.,.096),vec2(.149,-.051)):
+       (1.-smoothstep(.021,.046,abs(length(glyphPos)-.104)))*step(.42,abs(atan(glyphPos.x,glyphPos.y)));
+    col+=aqua*(lcd+glyph+.84*bar);
+    if(reading>=1000.)col+=vec3(1.,.44,.26)*line(p,vec2(.49,.26),vec2(.49,.43));
+  }
+  col+=vec3(.065,.104,.136)*smoothstep(.26,1.12,p.y-p.x*.42);
+  gl_FragColor=vec4(col,1.);
+}`;
+
+// A single cut profile joins the armor, seal and glass with no open edges.
+// Palm-local +Y is out of the glove. +Z runs from wrist to knuckles.
+function octagon(size:number,corner:number,y:number){
+  const a=size-corner;
+  return [-a,y,-size, a,y,-size, size,y,-a, size,y,a,
+           a,y,size, -a,y,size, -size,y,a, -size,y,-a];
+}
+
+export function insetDisplay(plate:Part,side:number){
+  // The outer ceramic shoulder blends down into the existing hand shell.
+  // The dark seal protects the glass from a scrape across the knuckles.
+  function band(inner:number,low:number,outer:number,high:number,color:string){
+    const pos=[...octagon(inner,cut,low),...octagon(outer,cut,high)];
+    const indices:number[]=[], normals:number[]=[];
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8;
+      indices.push(i,i+8,j+8, i,j+8,j);
+      pos[i*3+2]+=center;
+      pos[(i+8)*3+2]+=center;
+    }
+    VertexData.ComputeNormals(pos,indices,normals);
+    plate.facets(pos,normals,indices,color);
+  }
+  band(half,level,.054,.065,rubber);
+  band(.054,.065,.057,.065,graphite);
+  band(.057,.065,.0585,.066,alloy);
+  band(.0585,.066,.061,.066,ivory);
+  band(.061,.066,.069,.053,ceramic);
+  // Inlaid sensor on the outboard rail and service seam on the opposite side.
+  plate.panel([.003,.001,.023],[side*.0555,.065,center+.011],red);
+  plate.panel([.002,.001,.032],[-side*.0555,.065,center],rubber);
+}
+
+export function createTablet(scene:Scene,palm:TransformNode,side:number){
+  const screen=new Mesh('glove display',scene);
+  const glassData=new VertexData();
+  glassData.positions=octagon(half,cut,0);
+  glassData.indices=[];
+  for(let j=1;j<7;j++)glassData.indices.push(0,j,j+1);
+  glassData.applyToMesh(screen);
+  screen.parent=palm;
+  screen.position.set(0,level,center);
+  const lcd=new ShaderMaterial('glove computer',scene,{
+    vertexSource:`
+      precision highp float;
+      attribute vec3 position;
+      uniform mat4 worldViewProjection;
+      varying vec2 xy;
+      void main(){xy=position.xz/${half};gl_Position=worldViewProjection*vec4(position,1.);}`,
+    fragmentSource:glass
+  },{attributes:['position'],uniforms:['worldViewProjection','cameraMode','reading','side'],samplers:['feed']});
+  screen.material=lcd;
+  lcd.setFloat('side',side).setFloat('reading',0).setFloat('cameraMode',0);
+  function display(source:BaseTexture|null,value:number){
+    lcd.setFloat('reading',value).setFloat('cameraMode',source?1:0);
+    if(source)lcd.setTexture('feed',source);
+  }
+  return {screen,display,side};
+}
