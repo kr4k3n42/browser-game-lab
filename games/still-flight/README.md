@@ -51,7 +51,9 @@ The rings start 30 m apart on 19 × 21.6 m mirrored platforms. Violet filaments 
 
 The first crossing adds 12 m/s, the second adds 22 m/s and the third adds 42 m/s. At the initial cruise speed that gives 22, 44 and 86 m/s against the 10 m/s suit limit. A brief readout shows speed, the multiple of suit speed and one illuminated bar per stage. Loose rocks and planet fragments receive the same boost. You can brake or steer after launch. Reduced motion keeps the physics and readout while disabling the lens changes and peripheral trails.
 
-A square display sits flush in the armor on the back of each glove. Both start in rear camera mode. The views overlap directly behind the suit and follow the gloves as they turn. Switch the left display to see speed in m/s and the right to see spin in degrees per second. If the two displays are in different modes, M returns both to camera view.
+A square display sits flush in the armor on the back of each glove. During wake-up the glass stays dark while the rims pulse red with the visor. Engage manual control to bring both rear cameras online. The rims follow the visor’s green confirmation pulses and its collision, gravity and impact warnings in either display mode.
+
+The views overlap directly behind the suit and follow the gloves as they turn. Switch the left display to see speed in m/s and the right to see spin in degrees per second. If the two displays are in different modes, M returns both to camera view.
 
 `reflections.ts` projects the scene onto the visible side of the glass from a reflected viewpoint. The camera feeds exclude the suit and reflective glass to prevent feedback. `tablets.ts` draws the viewfinders and instruments. Only visible displays need live feeds, and phone rendering uses smaller textures.
 

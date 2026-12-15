@@ -47,7 +47,8 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
   paper.backFaceCulling=false;
   paper.setTexture('atlas',atlas);
   sheet.material=paper;
-  function render(angle:number,detail:boolean){
+  function render(angle:number,detail:boolean,online=false){
+    for(const glove of gloves)glove.tablet.display(null,0,online?1:0);
     const aspect=engine.getAspectRatio(camera);
     const radius=(detail?2.56:6.57)*Math.max(1,(detail?1.04:.55)/aspect);
     const center=detail ? -.20 : -.865;
@@ -114,9 +115,9 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   canvas.addEventListener('lostpointercapture',()=>{lastX=undefined;});
   return {
     get open(){return !panel.hidden;},
-    render(showButton:boolean){
+    render(showButton:boolean,online:boolean){
       if(trigger.hidden===showButton)trigger.hidden=!showButton;
-      if(!panel.hidden)display!.render(angle,detail);
+      if(!panel.hidden)display!.render(angle,detail,online);
     }
   };
 }

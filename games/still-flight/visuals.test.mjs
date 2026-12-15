@@ -1,6 +1,6 @@
 // Run with node --experimental-strip-types games/still-flight/visuals.test.mjs
 import assert from 'node:assert/strict';
-import { FreeCamera, Matrix, MeshBuilder, NullEngine, Quaternion, Ray, Scene, TransformNode, Vector3 } from '@babylonjs/core';
+import { Color4, FreeCamera, Matrix, MeshBuilder, NullEngine, Quaternion, Ray, Scene, TransformNode, Vector3 } from '@babylonjs/core';
 import { createNoiseAtlas } from './surface.ts';
 import { createSky } from './sky.ts';
 import { createAstronautBody, maxLookDown, pilotEyeOffset } from './body.ts';
@@ -154,7 +154,22 @@ for (const compact of [false,true]) {
     root.rotationQuaternion=Quaternion.Identity();
     assert.ok(!placeMirrorCamera(camera,new Vector3(0,deckTop-1,0),root));
   }
+  function checkGlasses(power,light){
+    for(const {tablet} of screens){
+      const {floats,colors4}=tablet.screen.material.serialize();
+      assert.equal(floats.power,power);
+      assert.deepEqual(colors4.rimLight,light.asArray());
+    }
+  }
+  const alarm=Color4.FromHexString('#d32108db'),awake=Color4.FromHexString('#4be596c9');
+  optics.update(1.5,.21,0,alarm);
+  checkGlasses(0,alarm);
+  assert.ok(screens.every(s=>!scene.customRenderTargets.includes(s.target)),'Sleeping displays skip both cameras');
+  optics.update(1.5,.21,.4,awake);
+  checkGlasses(.4,awake);
+  assert.ok(screens.every(s=>scene.customRenderTargets.includes(s.target)),'Both feeds resume during fade-in');
   optics.update(1.5,.21);
+  checkGlasses(1,new Color4(0,0,0,0));
   scene.render();
   assert.equal(scene.activeCamera,eyes);
   assert.deepEqual(scene.customRenderTargets.map(t=>t.name),['aft left','aft right','deck reflection 0','deck reflection 1','deck reflection 2']);
@@ -173,13 +188,16 @@ for (const compact of [false,true]) {
     const point=Vector3.Project(camera.position,Matrix.Identity(),scene.getTransformMatrix(),eyes.viewport.toGlobal(engine.getRenderWidth(),engine.getRenderHeight()));
     assert.equal(scene.pick(point.x,point.y,m=>m===tablet.screen,false,eyes)?.pickedMesh===tablet.screen,true);
   }
-  optics.toggle(0);optics.update(0,0);
+  const caution=Color4.FromHexString('#c6aa55aa');
+  optics.toggle(0);optics.update(0,0,1,caution);
+  checkGlasses(1,caution);
   assert.equal(scene.customRenderTargets.length,4);
   assert.ok(!screens[0].live&&screens[1].live);
   optics.toggle();optics.update(0,0);
   assert.equal(scene.customRenderTargets.length,5);
   assert.equal(scene.customRenderTargets.at(-1),mirrors[2].target);
-  optics.toggle();optics.update(0,0);
+  optics.toggle();optics.update(0,0,1,alarm);
+  checkGlasses(1,alarm);
   assert.equal(scene.customRenderTargets.length,3);
   eyes.rotationQuaternion=Quaternion.RotationYawPitchRoll(Math.PI,0,0);
   optics.update(0,0);

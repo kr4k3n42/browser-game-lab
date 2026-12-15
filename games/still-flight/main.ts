@@ -77,7 +77,22 @@ function cargoHighlight(index:number,gripped:boolean){
 const astronautMass=100;
 const helmet=document.querySelector<HTMLElement>('#helmet')!;
 // Shots follow the camera's center ray even during a head glance.
-helmet.append(document.querySelector('.cross')!);
+const reticle=document.querySelector('.cross')!;
+helmet.append(reticle);
+const gloveLight=new Color4(0,0,0,0);
+function updateGloveDisplays(hazard:boolean){
+  // Sample the visor once for both hands, including reduced-motion styles.
+  // Ordinary flight needs no style reads.
+  const waking=helmet.dataset.wake==='awake';
+  const power=!active?0:waking?Number(getComputedStyle(reticle).opacity):1;
+  gloveLight.a=0;
+  if(hazard||helmet.dataset.wake){
+    const light=getComputedStyle(helmet,hazard?'::after':'::before');
+    gloveLight.fromHexString(light.getPropertyValue('--light').trim());
+    gloveLight.a*=Number(light.opacity);
+  }
+  optics.update(velocity.length(),angular.length(),power,gloveLight);
+}
 let impactFlash=0;
 function updateCollisionWarning(dt:number){
   impactFlash=Math.max(0,impactFlash-dt);
@@ -107,6 +122,7 @@ function updateCollisionWarning(dt:number){
   flightStatus.dataset.state=state;flightStatus.textContent='';
   flightStatus.setAttribute('aria-label',state==='imminent'?'Collision imminent or hard impact':state==='warning'?'Impact warning':state==='stable'?'Stable':'Drifting');
   flightStatus.title=flightStatus.getAttribute('aria-label')!;
+  return danger||impactFlash>0;
 }
 // Navigation stays on the helmet, independent of the head-glance HUD offset.
 const navigation=document.createElement('div');navigation.id='edge-navigation';
@@ -701,7 +717,7 @@ function arrive(where:Region){
 }
 
 engine.runRenderLoop(()=>{
-inspection.render(!active||paused);
+inspection.render(!active||paused,active);
 if(inspection.open)return;
 const dt=Math.min(engine.getDeltaTime()/1000,.04);
 let thrust=Vector3.Zero(),turn=Vector3.Zero();
@@ -784,7 +800,7 @@ updateKeyboard();
 flightStatus.textContent=attached?'ANCHORED':velocity.length()<.02&&angular.length()<.005?'STABLE':'DRIFTING';
 updateMotionReadout();
 if(!active)impactFlash=0;
-updateCollisionWarning(paused?0:dt);
+const collisionWarning=updateCollisionWarning(paused?0:dt);
 const grip=held<0?undefined:cargo[held];
 const load=grip?(field.includes(held)?field.mass(held):grip.mass):0;
 const risk=active?gravityRisk(transit.gates[0],{position,velocity},grip,astronautMass/(astronautMass+load)):'clear';
@@ -796,7 +812,7 @@ hands.forEach(h=>h.pose(dt,thrust,turn,braking,held>=0));
 reassurance.hidden=!diagnostics||risk!=='clear';
 updateBody();
 illuminate();
-optics.update(velocity.length(),angular.length());
+updateGloveDisplays(collisionWarning||risk!=='clear');
 updateNavigation();
 flightTutorial.update(dt,{active,paused:paused||risk!=='clear',speed:velocity.length(),spin:angular.length(),thrust:thrust.length(),braking,held:held>=0});
 const losses=crossroads.losses();

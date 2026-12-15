@@ -1,5 +1,5 @@
 import { FreeCamera, Matrix, MeshBuilder, Quaternion, RenderTargetTexture, ShaderMaterial,
-  Texture, TransformNode, Vector3, type RawTexture, type Scene } from '@babylonjs/core';
+  Texture, TransformNode, Vector3, type Color4, type RawTexture, type Scene } from '@babylonjs/core';
 import { makeHelmet } from './helmet.ts';
 import { inkSuit } from './hardware.ts';
 import { deckTop,deckWidth,deckLength } from './collision.ts';
@@ -109,7 +109,7 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
     if(i>=0&&!needed)list.splice(i,1);
   }
 
-  function update(speed:number,spin:number){
+  function update(speed:number,spin:number,power=1,rimLight?:Color4){
     const inverseSuit=suit.rotationQuaternion!.conjugate();
     head.rotationQuaternion=inverseSuit.multiply(eyes.rotationQuaternion!);
     const lean=eyes.position.subtract(suit.position).applyRotationQuaternion(inverseSuit);
@@ -131,8 +131,9 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
       const world=tablet.screen.computeWorldMatrix(true);
       world.getTranslationToRef(camera.position);
       camera.rotationQuaternion=suit.rotationQuaternion!.multiply(Quaternion.FromEulerVector(hand.rotation)).multiply(s.lens);
-      tablet.display(live?target:null,tablet.side<0?speed:spin*180/Math.PI);
-      schedule(target,live&&(visible||eyes.isInFrustum(tablet.screen)));
+      const cameraOn=live&&power>0;
+      tablet.display(cameraOn?target:null,tablet.side<0?speed:spin*180/Math.PI,power,rimLight);
+      schedule(target,cameraOn&&(visible||eyes.isInFrustum(tablet.screen)));
     }
     // Render the hands first so their screens are current in the reflection.
     for(const m of mirrors)schedule(m.target,m.visible);
