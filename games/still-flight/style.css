@@ -338,8 +338,7 @@ body.inspecting canvas:active{cursor:grabbing}
 body:not(.mobile-flight)>aside,
 .mobile-flight #mobile-controls{pointer-events:none}
 #start,#tablet-mode,.mobile-flight #mobile-controls button{pointer-events:auto}
-/* Acknowledge the suit in the open space between the hands. Reserve the
-   footer's reset slot so the keyboard stays put when flight begins. */
+/* Acknowledge the suit in the open space between the hands. */
 #engage{
   position:fixed;left:50%;top:65.5%;transform:translate(-50%,-50%);
   z-index:9;width:min(284px,76vw);min-height:48px;padding:12px 16px;
@@ -352,13 +351,23 @@ body:not(.mobile-flight)>aside,
 #engage:hover{background:#c0fff1}
 #engage:focus-visible{outline:2px solid white;outline-offset:7px}
 #engage:active{background:#68c9bd;box-shadow:0 0 12px #68ecd2aa}
-body.running #engage,body:not(.running) #mobile-controls,
-body:not(.running) #tutorial-controls{display:none}
-body:not(.running) #start{visibility:hidden}
+body.running #engage{display:none}
+/* Keep the alarm and computer online while flight systems await a response.
+   On mobile the fire and reset buttons are already inside the control panel. */
+body:not(.running)>:is(aside,#mobile-controls,#fire-rockets,#tutorial-controls,#drift-instrument,#motion-readout,#edge-navigation),
+body:not(.running) #helmet>.cross{visibility:hidden}
+@media(prefers-reduced-motion:no-preference){
+  /* Tie the stagger to the first acknowledgement, never to a practice reset. */
+  body:has(>#helmet[data-wake="awake"])>:is(#drift-instrument,#motion-readout),
+  #helmet[data-wake="awake"]>.cross{animation:hud-online .75s ease-out backwards}
+  body:has(>#helmet[data-wake="awake"])>:is(aside,#mobile-controls,#fire-rockets,#tutorial-controls,#edge-navigation){
+    animation:hud-online .85s ease-out .2s backwards;
+  }
+  @keyframes hud-online{from{opacity:0}}
+}
 body:not(.running) .tutorial-copy{min-height:3.2em}
 @media(max-height:540px){
   #engage{min-height:44px;width:min(250px,62vw)}
-  body:not(.running) .keyboard-footer{visibility:hidden}
 }
 @media(max-height:540px) and (max-width:899px) and (orientation:landscape){
   body:not(.running) #suit-message-stack{
