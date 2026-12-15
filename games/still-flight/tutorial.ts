@@ -22,7 +22,7 @@ export function createFlightTutorial(mobile:boolean,prepareGrab:()=>void,restart
     mobile?'We’re moving. The gauges show drift and spin. Hold STABILIZE until they settle back to teal.':'We’re moving. The gauges show drift and spin. Hold S until they settle back to teal.',
     mobile?'The rock on your left is within reach. Hold GRAB below 1 m/s. Gold means contact. Please resist the urge to name it.':'The rock on your left is within reach. Hold Space below 1 m/s to grab it. Gold means contact. Please resist the urge to name it.',
     mobile?'Contact. Your jets now move both masses. Release GRAB to let go. Tap ANCHOR to latch or detach. I would applaud, but you are wearing my hands.':'Contact. Your jets now move both masses. Release Space to let go. Enter latches or detaches. I would applaud, but you are wearing my hands.',
-    mobile?'One last check. Tap FIRE. Expect a little recoil. Yes, someone gave the unconscious passenger rockets.':'Arrow keys turn the suit. Q and E roll it. Hold either mouse button to glance around. Press F or click FIRE to test the last system. Expect a little recoil.',
+    mobile?'One last check. Tap FIRE. Expect a little recoil. Yes, someone gave the unconscious passenger rockets.':'Arrow keys turn the suit. Q and E roll it. Hold either mouse button to glance around. Press or click the red F to test the photon launchers. Expect a little recoil.',
     'Suit checks complete. Now, do you remember how we got here? I was rather counting on one of us knowing.'
   ];
   let step=0,elapsed=0,hold=0,typed=0,shots=0,shotBaseline=0,finished=false,completionTime=0;

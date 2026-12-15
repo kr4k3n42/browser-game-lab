@@ -64,3 +64,36 @@ export function ringContact(point:Vector3,radius:number){
 export function artifactContact(point:Vector3,index:number,radius:number){
   return ringContact(point,radius)??boxContact(point,deckCenter(index),deckHalf(index),radius);
 }
+
+// A grip attaches to the closest solid surface, never the empty bore.
+export const gripReach=2.5, gripSpeed=1;
+export function surfaceGap(local:Vector3,index:number,radius:number){
+  if(radius>0)return Math.max(0,local.length()-radius);
+  const rim=Math.hypot(Math.hypot(local.x,local.y)-rimRadius,local.z)-rimTube;
+  const d=local.subtract(deckCenter(index)),half=deckHalf(index);
+  const deck=Math.hypot(Math.max(0,Math.abs(d.x)-half.x),
+    Math.max(0,Math.abs(d.y)-half.y),Math.max(0,Math.abs(d.z)-half.z));
+  return Math.max(0,Math.min(rim,deck));
+}
+
+export const hardImpactSpeed=2;
+export class SuitIntegrity {
+  percent=100;
+  private time=0;
+  private contacts=new WeakMap<object,{until:number,loss:number}>();
+  advance(dt:number){this.time+=dt;}
+  hit(target:object,closing:number){
+    if(closing<hardImpactSpeed)return;
+    // Coalesce helmet, torso and leg contacts. Only the strongest normal
+    // speed in a single strike counts, even across physics substeps.
+    const prior=this.contacts.get(target);
+    const loss=Math.min(100,Math.round(2+3*(closing-hardImpactSpeed)));
+    if(prior&&prior.until>this.time){
+      this.percent=Math.max(0,this.percent-Math.max(0,loss-prior.loss));
+      prior.loss=Math.max(prior.loss,loss);
+    }else{
+      this.contacts.set(target,{until:this.time+.3,loss});
+      this.percent=Math.max(0,this.percent-loss);
+    }
+  }
+}

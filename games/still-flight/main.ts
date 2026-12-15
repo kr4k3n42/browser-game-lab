@@ -17,7 +17,8 @@ import { launchMomentum } from './recoil';
 import { createFlightTutorial } from './tutorial';
 import { createSuitCommentary } from './commentary';
 import { boxContact, artifactContact, boxesContact, collisionImpulse, deckHalf, deckCenter,
-  rimRadius, rimTube, deckLength, stationBounds, launchPositions, pilotStart } from './collision';
+  rimRadius, rimTube, deckLength, stationBounds, launchPositions, pilotStart,
+  surfaceGap, gripReach, gripSpeed, hardImpactSpeed, SuitIntegrity } from './collision';
 import { createLaunchFeedback } from './launch';
 import { RingField, thrustStep, cruise } from './rings';
 
@@ -94,6 +95,12 @@ function updateGloveDisplays(hazard:boolean){
   optics.update(velocity.length(),angular.length(),power,gloveLight);
 }
 let impactFlash=0;
+let integrity=new SuitIntegrity();
+function suitImpact(target:object,closing:number){
+  if(closing<hardImpactSpeed)return;
+  impactFlash=.9;
+  integrity.hit(target,closing);
+}
 function updateCollisionWarning(dt:number){
   impactFlash=Math.max(0,impactFlash-dt);
   let imminent=false;
@@ -275,21 +282,27 @@ function releaseGrip(){
   held=-1;attached=false;latched=false;
   message.textContent='Released. Cargo and astronaut retain momentum.';
 }
-function withinReach(c:typeof cargo[number]){
-  if(!c.root.isEnabled()||transit.inTransit||transit.falling(c)||velocity.subtract(c.velocity).length()>=1)return false;
-  const offset=position.subtract(c.root.position);
-  if(offset.length()<2.5+c.radius)return true;
-  return !c.radius&&!!artifactContact(rotate(offset,c.orientation.conjugate()),cargo.indexOf(c),1.16);
-}
-function grab(){
-  if(held>=0)return;
-  let index=-1,nearest=Infinity;
+function gripTarget(){
+  let index=-1,nearest=Infinity,tooFast=false;
+  if(held>=0||transit.inTransit)return {index,tooFast};
   cargo.forEach((c,i)=>{
-    if(!withinReach(c))return;
-    const distance=Vector3.Distance(position,c.root.position)-c.radius;
+    if(!available(i)||Vector3.DistanceSquared(position,c.root.position)>((c.radius||stationBounds)+gripReach)**2)return;
+    const offset=position.subtract(c.root.position);
+    const distance=surfaceGap(rotate(offset,c.orientation.conjugate()),i,c.radius);
+    if(distance>gripReach)return;
+    // Match the motion at the attachment point, including a spinning deck.
+    const relative=velocity.subtract(c.velocity).subtractInPlace(Vector3.Cross(c.spin,offset));
+    if(relative.lengthSquared()>=gripSpeed**2){tooFast=true;return;}
     if(distance<nearest){nearest=distance;index=i;}
   });
-  if(index<0){message.textContent='Grab requires range < 2.5 m and relative speed < 1 m/s.';return;}
+  return {index,tooFast};
+}
+let gripHintUntil=0;
+function grab(){
+  if(held>=0)return;
+  const {index}=gripTarget();
+  if(index<0){gripHintUntil=performance.now()+850;return;}
+  gripHintUntil=0;
   const c=cargo[index],total=astronautMass+c.mass;
   field.forget('pilot');field.forget(c);
   c.velocity=c.velocity.scale(c.mass/total).add(velocity.scale(astronautMass/total));
@@ -303,11 +316,10 @@ function grab(){
 const suitContacts=[new Vector3(),new Vector3(0,-.4,0),new Vector3(0,-.8,0),
   ...[-1,1].flatMap(s=>[new Vector3(s*.21,-1.22,.41),new Vector3(s*.28,-1.76,.47)])];
 function bumpStations(){
-  if(held>=0)return;
   // Suit-local contact samples include the two flexed legs.
   for(let i=0;i<cargo.length;i++){
     const c=cargo[i];
-    if(!c.root.isEnabled()||transit.falling(c))continue;
+    if(i===held||field.paired(i,held)||!available(i))continue;
     if(Vector3.DistanceSquared(c.root.position,position)>((c.radius||stationBounds)+2.3)**2)continue;
     for(const localPoint of suitContacts){
       const sample=position.add(rotate(localPoint,body));
@@ -315,12 +327,12 @@ function bumpStations(){
       const distance=local.length();
       const hit=c.radius>0?(distance<c.radius+.32?{normal:distance>1e-6?local.scale(1/distance):Vector3.Up(),depth:c.radius+.32-distance}:null):artifactContact(local,i,.32);
       if(!hit)continue;
-      const normal=rotate(hit.normal,c.orientation),invA=1/astronautMass,invB=1/c.mass,total=invA+invB;
+      const normal=rotate(hit.normal,c.orientation),invA=1/(astronautMass+(cargo[held]?.mass??0)),invB=1/c.mass,total=invA+invB;
       position.addInPlace(normal.scale((hit.depth+.001)*invA/total));
       c.root.position.subtractInPlace(normal.scale((hit.depth+.001)*invB/total));
       const closing=Vector3.Dot(velocity.subtract(c.velocity),normal);
       if(closing<0){
-        if(-closing>=2)impactFlash=.9;
+        suitImpact(c,-closing);
         const impulse=-(1+.12)*closing/total;
         velocity.addInPlace(normal.scale(impulse*invA));
         c.velocity.subtractInPlace(normal.scale(impulse*invB));
@@ -329,7 +341,48 @@ function bumpStations(){
     }
   }
 }
+function bumpPlanets(){
+  for(const planet of planetSystem){
+    const {mesh,radius}=planet;
+    if(!mesh.isEnabled()||Vector3.DistanceSquared(position,mesh.position)>(radius+2.3)**2)continue;
+    for(const pt of suitContacts){
+      const delta=position.add(rotate(pt,body)).subtractInPlace(mesh.position);
+      const depth=radius+.32-delta.length();
+      if(depth<=0)continue;
+      const normal=delta.normalize();
+      position.addInPlace(normal.scale(depth+.001));
+      const closing=-Vector3.Dot(velocity,normal);
+      if(closing<=0)continue;
+      suitImpact(planet,closing);
+      velocity.addInPlace(normal.scale(1.12*closing));
+    }
+  }
+}
+function resolveSuitContacts(){
+  if(held<0){
+    bumpStations();
+    bumpPlanets();
+    return;
+  }
+  // A latched pilot can still be struck by a third body. Carry the
+  // separation and impulse back to the attachment without breaking it.
+  const c=cargo[held],offset=rotate(gripOffset,c.orientation);
+  const tangent=Vector3.Cross(c.spin,offset);
+  position=c.root.position.add(offset);body=c.orientation.multiply(gripOrientation);
+  velocity=c.velocity.add(tangent);angular=rotate(c.spin,body.conjugate());
+  bumpStations();
+  bumpPlanets();
+  c.root.position.copyFrom(position).subtractInPlace(offset);
+  c.velocity.copyFrom(velocity).subtractInPlace(tangent);
+}
 function collideCargo(){
+  function resolve(a:number,b:number,normal:Vector3,ma:number,mb:number){
+    const ca=cargo[a],cb=cargo[b];
+    const closing=Vector3.Dot(ca.velocity.subtract(cb.velocity),normal);
+    const impulse=collisionImpulse(ca.velocity,cb.velocity,normal,ma,mb);
+    if(impulse>0&&(held===a||held===b))suitImpact(held===a?cb:ca,closing);
+    return impulse;
+  }
   const box=(i:number)=>({center:cargo[i].root.position.add(rotate(deckCenter(i),cargo[i].orientation)),half:deckHalf(i),orientation:cargo[i].orientation});
   for(let a=0;a<cargo.length;a++)for(let b=a+1;b<cargo.length;b++){
     const ca=cargo[a],cb=cargo[b];
@@ -345,7 +398,7 @@ function collideCargo(){
         const ma=ca.mass+(a===held?astronautMass:0),mb=cb.mass+(b===held?astronautMass:0);
         ca.root.position.subtractInPlace(normal.scale(hit.depth*mb/(ma+mb)));
         cb.root.position.addInPlace(normal.scale(hit.depth*ma/(ma+mb)));
-        collisionImpulse(ca.velocity,cb.velocity,normal,ma,mb);
+        resolve(a,b,normal,ma,mb);
       }
       continue;
     }
@@ -355,7 +408,7 @@ function collideCargo(){
         const normal=distance>1e-6?delta.scale(1/distance):Vector3.Right(),ma=ca.mass+(held===a?astronautMass:0),mb=cb.mass+(held===b?astronautMass:0);
         const depth=radius-distance+.001;
         ca.root.position.subtractInPlace(normal.scale(depth*mb/(ma+mb)));cb.root.position.addInPlace(normal.scale(depth*ma/(ma+mb)));
-        collisionImpulse(ca.velocity,cb.velocity,normal,ma,mb);
+          resolve(a,b,normal,ma,mb);
       }
       continue;
     }
@@ -387,9 +440,7 @@ function collideCargo(){
     const ma=ca.mass+(held===a?astronautMass:0),mb=cb.mass+(held===b?astronautMass:0),invA=1/ma,invB=1/mb;
     ca.root.position.subtractInPlace(hit.normal.scale((hit.depth+.001)*invA/(invA+invB)));
     cb.root.position.addInPlace(hit.normal.scale((hit.depth+.001)*invB/(invA+invB)));
-    const impactSpeed=Vector3.Dot(ca.velocity.subtract(cb.velocity),hit.normal);
-    if(collisionImpulse(ca.velocity,cb.velocity,hit.normal,ma,mb)>0){
-      if((held===a||held===b)&&impactSpeed>=2)impactFlash=.9;
+    if(resolve(a,b,hit.normal,ma,mb)>0){
       message.textContent='Contact. Momentum exchanged between objects.';
     }
   }
@@ -422,7 +473,7 @@ window.addEventListener('keydown',event=>{
 let position=pilotStart(),velocity=Vector3.Zero(),angular=Vector3.Zero(),body=Quaternion.Identity();
 let headX=0,headY=0,looking=false,active=false,paused=false,diagnostics=false,attached=false;
 const mouseButtons=new Set<number>();
-const keys=new Set<string>();const telemetry=document.querySelector('#telemetry')!,gesture=document.querySelector('#gesture')!,message=document.querySelector('#message')!,hud=document.querySelector<HTMLElement>('#hud')!,button=document.querySelector<HTMLButtonElement>('#start')!;
+const keys=new Set<string>();const telemetry=document.querySelector('#telemetry')!,message=document.querySelector('#message')!,hud=document.querySelector<HTMLElement>('#hud')!,button=document.querySelector<HTMLButtonElement>('#start')!;
 const actionLabels:Record<string,string>={KeyQ:'Roll left',KeyW:'Forward',KeyE:'Roll right',KeyA:'Strafe left',KeyS:'Stabilize',KeyD:'Strafe right',KeyZ:'Headward',KeyX:'Reverse',KeyC:'Footward',Space:'Grab',Enter:'Anchor',NumpadEnter:'Anchor',ArrowUp:'Pitch up',ArrowDown:'Pitch down',ArrowLeft:'Yaw left',ArrowRight:'Yaw right',Tab:'Palm diagnostics',MouseLeft:'Head glance',MouseRight:'Head glance',ShiftLeft:'Headward',ShiftRight:'Headward'};
 document.querySelector('#left-keys')!.innerHTML=['Q','W','E','A','S','D','Z','X','C'].map(letter=>'<kbd data-code="Key'+letter+'">'+letter+'</kbd>').join('');
 const keyTiles=Array.from(document.querySelectorAll<HTMLElement>('[data-code]'));
@@ -435,7 +486,7 @@ window.addEventListener('keydown',event=>{
     ctrlTile.setAttribute('aria-label','Advanced telemetry '+(advancedTelemetry?'on':'off'));
   }
 });
-const actionName=document.querySelector('#action-name')!;
+const actionName=document.querySelector<HTMLElement>('#action-name')!;
 const gameTitle=document.createElement('div');gameTitle.id='game-title';gameTitle.textContent='STILL';document.body.append(gameTitle);
 const flightStatus=document.createElement('div');flightStatus.id='flight-status';document.body.append(flightStatus);
 const motionReadout=document.createElement('div');motionReadout.id='motion-readout';document.body.append(motionReadout);
@@ -506,6 +557,8 @@ function updateMotionReadout(){
   });
 }
 actionLabels.Tab='Suit reassurance';
+actionLabels.KeyF='Fire';
+const grabKey=document.querySelector<HTMLElement>('.space-key')!;
 const pressTimes=new Map<string,number>();
 let latestAction='';
 window.addEventListener('keydown',event=>{if(!active||paused||!actionLabels[event.code])return;pressTimes.set(event.code,performance.now());latestAction=event.code;});
@@ -515,7 +568,21 @@ function updateKeyboard(){
   keyTiles.forEach(tile=>{const code=tile.dataset.code!;tile.classList.toggle('pressed',[code,...(aliases[code]??[])].some(k=>keys.has(k)||now-(pressTimes.get(k)??-Infinity)<140)||(code==='MouseRight'&&mouseButtons.has(2))||(code==='MouseLeft'&&mouseButtons.has(0)));});
   const heldActions=Array.from(keys).filter(k=>actionLabels[k]);
   const current=keys.has('KeyS')?'KeyS':heldActions.at(-1)??(looking?'MouseRight':now-(pressTimes.get(latestAction)??-Infinity)<350?latestAction:'');
-  const label=current?current==='Space'?(latched?'Anchored':held>=0?'Grabbing':'Reach to grab'):current==='Enter'||current==='NumpadEnter'?(latched?'Anchored':'Detached'):actionLabels[current]:'';
+  const {index,tooFast}=gripTarget();
+  const mobile=mobileControls.state;
+  const ready=active&&!paused&&index>=0;
+  grabKey.classList.toggle('ready',ready);
+  const attempting=keys.has('Space')||mobile.grab||now<gripHintUntil;
+  const blocked=attempting&&held<0&&!ready;
+  const hint=tooFast?'Slow below 1 m/s':'Move within 2.5 m';
+  let label=mobile.mobile?'':actionLabels[current]??'';
+  if(current==='Enter'||current==='NumpadEnter')label=latched?'Anchored':'Detached';
+  if(current==='Space'||mobile.grab)label=latched?'Anchored':held>=0?'Grabbing':'';
+  if(ready&&!label)label=mobile.mobile?'Grab ready':'Space · Grab';
+  if(blocked)label=hint;
+  if(impactFlash>0)label='Suit integrity · '+integrity.percent+'%';
+  if(!active||paused)label='';
+  actionName.dataset.tone=impactFlash>0?'impact':blocked?'caution':'normal';
   if(actionName.textContent!==label)actionName.textContent=label;
 }
 const axis=(positive:string,negative:string)=>Number(keys.has(positive))-Number(keys.has(negative));
@@ -543,6 +610,8 @@ function setPaused(value:boolean){
 }
 function startPractice(){
   clearPlanetDebris();
+  integrity=new SuitIntegrity();
+  gripHintUntil=0;
   active=true;
   setPaused(false);
   document.body.classList.add('running');
@@ -649,6 +718,7 @@ const mobileControls=createMobileControls({
   anchor:()=>{if(!active||paused)return;if(latched)releaseGrip();else{if(held<0)grab();if(held>=0)latched=true;}},
   release:()=>{if(held>=0&&!latched)releaseGrip();}
 });
+if(mobileControls.state.mobile)document.querySelector('#mobile-controls')!.prepend(actionName);
 const flightTutorial=createFlightTutorial(mobileControls.state.mobile,()=>{
   // Leave the linked launcher in place. Bring the lesson's loose rock
   // within reach only after a deliberate stop, off the central flight path.
@@ -719,7 +789,7 @@ function arrive(where:Region){
 }
 
 engine.runRenderLoop(()=>{
-inspection.render(!active||paused,active,wristRockets.charging,optics.screens);
+inspection.render(!active||paused,active,wristRockets.charging,optics.screens,integrity.percent);
 if(inspection.open)return;
 const dt=Math.min(engine.getDeltaTime()/1000,.04);
 let thrust=Vector3.Zero(),turn=Vector3.Zero();
@@ -728,7 +798,7 @@ const mobile=mobileControls.state;
 if(mobile.portrait&&active&&!paused)suspendFlight();
 const braking=active&&!paused&&(keys.has('KeyS')||mobile.brake);
 if(active&&!paused){
-  if((keys.has('Space')||mobile.grab)&&held<0&&cargo.some(withinReach))grab();
+  if((keys.has('Space')||mobile.grab)&&held<0)grab();
   if(!looking){headX*=Math.exp(-dt*7);headY*=Math.exp(-dt*7);}
   if(!diagnostics&&!braking){
     thrust=new Vector3(axis('KeyD','KeyA')+mobile.x,Number(keys.has('KeyZ')||keys.has('ShiftLeft')||keys.has('ShiftRight'))-Number(keys.has('KeyC'))+mobile.up-mobile.down,axis('KeyW','KeyX')+mobile.z);
@@ -739,6 +809,7 @@ if(active&&!paused){
   const steps=Math.max(1,Math.ceil(dt*fastest/.08));
   const step=dt/steps;
   for(let substep=0;substep<steps;substep++){
+  integrity.advance(step);
   const worldThrust=rotate(thrust,body);
   if(held<0){
     thrustStep(velocity,worldThrust,step*suitAcceleration);angular.addInPlace(turn.scale(step*.6));
@@ -766,12 +837,7 @@ if(active&&!paused){
   });
   field.dock(step,held,available);
   collideCargo();
-  bumpStations();
-  if(held>=0){
-    const c=cargo[held],offset=rotate(gripOffset,c.orientation);
-    position=c.root.position.add(offset);body=c.orientation.multiply(gripOrientation);
-    velocity=c.velocity.add(Vector3.Cross(c.spin,offset));angular=rotate(c.spin,body.conjugate());
-  }
+  resolveSuitContacts();
   if(held<0&&!transit.inTransit){
     const stage=field.pass('pilot',{position,velocity},.32,available);
     if(stage){
@@ -820,5 +886,6 @@ flightTutorial.update(dt,{active,paused:paused||risk!=='clear',speed:velocity.le
 const losses=crossroads.losses();
 suitCommentary.update(dt,{active,paused,thrust:thrust.length(),turn:turn.length(),speed:velocity.length(),spin:angular.length(),distance:position.length(),outwardSpeed:Vector3.Dot(position,velocity)/Math.max(position.length(),.001),destroyed:losses.destroyed+cargo.filter(c=>!transit.location(c)).length,allPlanetsDestroyed:losses.empty});
 if(active&&!paused)updatePlanetRotation(planetSystem,dt);
-telemetry.textContent=`${paused?'PAUSED · ESC TO RESUME':attached?`${latched?'ANCHORED':'GRIPPING'} · ${cargo[held].mass+astronautMass} kg`:'FREE DRIFT'} | ${velocity.length().toFixed(2)} m/s | ${(angular.length()*180/Math.PI).toFixed(1)} °/s`;const reachable=cargo.some(withinReach);gesture.textContent=attached?(latched?'ENTER · DETACH ANCHOR':'RELEASE SPACE · LET GO / ENTER · ANCHOR'):reachable?'HOLD SPACE · GRAB / ENTER · ANCHOR':diagnostics?'PALM DISPLAY · FLIGHT DISENGAGED':braking?'BOTH FISTS · STABILIZING':thrust.length()||turn.length()?'PINCH ENGAGED · THRUST ACTIVE':looking?'HEAD GLANCE HELD':'HANDS NEUTRAL · THRUST OFF';scene.render();});
+telemetry.textContent=`${paused?'PAUSED · ESC TO RESUME':attached?`${latched?'ANCHORED':'GRIPPING'} · ${cargo[held].mass+astronautMass} kg`:'FREE DRIFT'} | ${velocity.length().toFixed(2)} m/s | ${(angular.length()*180/Math.PI).toFixed(1)} °/s`;
+scene.render();});
 window.addEventListener('resize',()=>{engine.resize();fitVisor();});

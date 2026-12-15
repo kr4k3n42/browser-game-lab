@@ -90,6 +90,7 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   const presets=Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-angle]'));
   const links=panel.querySelector<SVGSVGElement>('.diag-leads')!;
   const bearing=panel.querySelector<HTMLElement>('.diag-bearing')!;
+  const health=panel.querySelector<HTMLElement>('.diag-health')!;
   type Model=ReturnType<typeof createInspectionScene>;
   type Part=Parameters<Model['project']>[0];
   let display:Model|undefined,angle=0,detail=false,lastX:number|undefined;
@@ -168,12 +169,16 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   canvas.addEventListener('lostpointercapture',()=>{lastX=undefined;});
 
   let previous='';
-  function annotate(online:boolean,charging:boolean,screens:{live:boolean}[]){
+  function annotate(online:boolean,charging:boolean,screens:{live:boolean}[],integrity:number){
     const width=panel.clientWidth,height=panel.clientHeight;
     const cameras=screens.filter(s=>s.live).length;
-    const key=[width,height,angle,detail,online,charging,cameras,focus].join('/');
+    const key=[width,height,angle,detail,online,charging,cameras,focus,integrity].join('/');
     if(previous===key)return;
     previous=key;
+    const severity=integrity===100?'nominal':integrity>25?'damaged':'critical';
+    panel.dataset.integrity=severity;
+    health.textContent=integrity===100?'Systems nominal':integrity===0?'Seal breached':
+      severity==='critical'?'Integrity critical':'Suit damaged';
     const degrees=(Math.round(angle*180/Math.PI)%360+360)%360;
     bearing.textContent=String(degrees).padStart(3,'0')+'°';
     for(const p of presets)p.setAttribute('aria-pressed',String(degrees===Number(p.dataset.angle)));
@@ -181,7 +186,8 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
       const {part,button,value,helmet}=item;
       button.hidden=detail&&!helmet;
       button.setAttribute('aria-pressed',String(part===focus));
-      const reading=part==='launchers'?(charging?'Recharging':'Fully charged'):
+      const reading=part==='seal'?integrity+'% · '+(integrity===100?'No leaks':integrity===0?'Breach':integrity<=25?'Critical':'Damaged'):
+        part==='launchers'?(charging?'Recharging':'Fully charged'):
         part==='gloves'?(!online?'Standby':cameras===2?'Rear cameras':cameras===1?'Split view':'Instruments'):null;
       if(reading&&value.textContent!==reading)value.textContent=reading;
     }
@@ -209,8 +215,9 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   }
   return {
     get open(){return !panel.hidden;},
-    render(showButton:boolean,online:boolean,charging:boolean,screens:{live:boolean}[]){
+    render(showButton:boolean,online:boolean,charging:boolean,screens:{live:boolean}[],integrity:number){
       if(trigger.hidden===showButton)trigger.hidden=!showButton;
+      if(showButton)trigger.dataset.damaged=String(integrity<100);
       if(panel.hidden)return;
       if(goal!==undefined){
         const delta=goal-angle;
@@ -218,7 +225,7 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
         else angle+=delta*(1-Math.exp(-engine.getDeltaTime()*.013));
       }
       display!.render(angle,detail,online);
-      annotate(online,charging,screens);
+      annotate(online,charging,screens,integrity);
     }
   };
 }
