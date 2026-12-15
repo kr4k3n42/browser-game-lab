@@ -7,29 +7,75 @@ export function createFlightTutorial(mobile:boolean,prepareGrab:()=>void,restart
   controls.id='tutorial-controls';document.body.append(controls);
   const copy=panel.querySelector<HTMLElement>('.tutorial-copy')!,accessible=panel.querySelector<HTMLElement>('.tutorial-accessible')!;
   const replay=controls.querySelector<HTMLButtonElement>('.tutorial-replay')!,skip=controls.querySelector<HTMLButtonElement>('.tutorial-skip')!;
+  const visor=document.querySelector<HTMLElement>('#helmet')!;
+  const heading=panel.querySelector<HTMLElement>('.tutorial-heading')!;
+  const checks=[
+    'Can you hear me? If you can, please take manual control.',
+    'Your pulse is steady. Any chance the rest of you could check in?',
+    'Can you move a finger? Just one. I’ve made the button rather large.',
+    'Are you still in there? I’ve been talking to myself for hours. We’ve disagreed twice.',
+    'Can you see the display? Take manual control as soon as you can. I’ll stay with you.'
+  ];
   const messages=[
-    mobile?'Oh, thank goodness. You are awake. I have been attempting that for rather a long time. Your silence was becoming a performance review. Hold the phone sideways; tap ENABLE TILT / START. Let us establish that you can still operate a body.':'Oh, thank goodness. You are awake. I have been attempting that for rather a long time. Your silence was becoming a performance review. Select BEGIN PRACTICE. Let us establish that you can still operate a body.',
-    mobile?'No, I cannot yet tell you what happened. First, propulsion: tilt forward/back to thrust, sideways to strafe. UP/DOWN fires vertical jets. Return to neutral: thrust stops, drift continues. Space has declined to install brakes.':'No, I cannot yet tell you what happened. First, propulsion: W/X forward/reverse, A/D sideways, Z/C headward/footward. Hold to thrust; release to coast. Space has declined to install brakes.',
-    mobile?'Excellent. You have successfully gone somewhere. Hold STABILIZE until your drift and spin settle and the gauges return to teal. Panic is understandable, but has an appalling thrust-to-weight ratio.':'Excellent. You have successfully gone somewhere. Hold S until your drift and spin settle and the gauges return to teal. Panic is understandable, but has an appalling thrust-to-weight ratio.',
-    mobile?'An unregistered structure. No seams, no controls. Naturally, we shall touch it. Approach gently; brake below 1 m/s. Within 2.5 m, hold GRAB. Gold means you are holding it, not that your financial situation has improved.':'An unregistered structure. No seams, no controls. Naturally, we shall touch it. Approach with W; use S to brake below 1 m/s. Within 2.5 m, hold Space. Gold means contact, not that your financial situation has improved.',
-    mobile?'Contact confirmed. Your jets now move both masses. Release GRAB to let go. ANCHOR latches hands-free; tap again to detach. Detach when ready. I would applaud, but you are wearing my hands.':'Contact confirmed. Your jets now move both masses. Release Space to let go. Enter latches hands-free; Enter again detaches. Detach when ready. I would applaud, but you are wearing my hands.',
-    mobile?'Aim at the glowing rim and tap FIRE. The ring survives; the rocket pushes it. Recoil nudges you backward. Yes, someone gave the unconscious passenger rockets. I have filed a concern.':'Arrow keys aim; Q/E roll. Hold either mouse button to glance, release to center. Aim at the luminous rim; press F or click FIRE. It survives, but moves. Recoil nudges you backward. Rockets for the unconscious passenger. Inspired procurement.',
-    'You are operational. The rings predate every chart I have. Two of them seem rather keen to meet. Push one toward the other, if you feel like introducing them.'
+    'Oh, thank goodness. You’re awake. Manual control is yours. I came online the instant the suit powered up. That was hours ago. I haven’t recognized a single star since.',
+    mobile?'I know how the suit works. That concludes my list of certainties. Tilt forward or back for thrust. Use UP and DOWN for height.':'I know how the suit works. That concludes my list of certainties. W and X thrust forward and back. A and D strafe. Z and C move you up and down.',
+    mobile?'We’re moving. The gauges show drift and spin. Hold STABILIZE until they settle back to teal.':'We’re moving. The gauges show drift and spin. Hold S until they settle back to teal.',
+    mobile?'The rock on your left is within reach. Hold GRAB below 1 m/s. Gold means contact. Please resist the urge to name it.':'The rock on your left is within reach. Hold Space below 1 m/s to grab it. Gold means contact. Please resist the urge to name it.',
+    mobile?'Contact. Your jets now move both masses. Release GRAB to let go. Tap ANCHOR to latch or detach. I would applaud, but you are wearing my hands.':'Contact. Your jets now move both masses. Release Space to let go. Enter latches or detaches. I would applaud, but you are wearing my hands.',
+    mobile?'One last check. Tap FIRE. Expect a little recoil. Yes, someone gave the unconscious passenger rockets.':'Arrow keys turn the suit. Q and E roll it. Hold either mouse button to glance around. Press F or click FIRE to test the last system. Expect a little recoil.',
+    'Suit checks complete. Now, do you remember how we got here? I was rather counting on one of us knowing.'
   ];
   let step=0,elapsed=0,hold=0,typed=0,shots=0,shotBaseline=0,finished=false,completionTime=0;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  function enter(next:number){step=next;elapsed=hold=typed=completionTime=0;panel.style.opacity='1';panel.style.pointerEvents='';copy.textContent='';accessible.textContent=messages[step];shotBaseline=shots;skip.hidden=step===6;replay.hidden=step!==6;}
-  function start(){finished=false;panel.hidden=false;enter(1);}
-  function skipLesson(){finished=true;panel.hidden=true;skip.hidden=true;replay.hidden=false;}
+  let waiting=true,check=0;
+  function transmit(line:string){
+    elapsed=typed=0;
+    copy.textContent='';accessible.textContent=line;
+  }
+  function enter(next:number){
+    step=next;hold=completionTime=0;shotBaseline=shots;
+    panel.hidden=false;panel.style.opacity='1';panel.style.pointerEvents='';
+    heading.textContent='SUIT COMPUTER · FIRST FLIGHT';
+    transmit(messages[step]);
+    skip.hidden=step===6;replay.hidden=step!==6;
+  }
+  function start(){
+    finished=false;
+    if(waiting){
+      waiting=false;
+      visor.dataset.wake='awake';
+      enter(0);
+    }else enter(1);
+  }
+  function skipLesson(){
+    if(waiting)return;
+    finished=true;panel.hidden=true;skip.hidden=true;replay.hidden=false;
+  }
   skip.onclick=skipLesson;
   replay.onclick=restart;
-  enter(0);
+  skip.hidden=replay.hidden=true;
+  heading.textContent='SUIT COMPUTER · RESPONSE CHECK';
+  transmit(checks[check]);
+  visor.dataset.wake='alarm';
+  visor.addEventListener('animationend',event=>{
+    if(event.animationName==='wake-clear'||event.animationName==='wake-fade')delete visor.dataset.wake;
+  });
   return {start,skipLesson,recordShot:()=>{shots++;},update:(dt:number,state:LessonState)=>{
     if(finished||state.paused)return;
-    elapsed+=dt;typed=reduced?messages[step].length:Math.min(messages[step].length,typed+dt*42);
-    copy.textContent=messages[step].slice(0,Math.floor(typed));
-    panel.classList.toggle('typing',typed<messages[step].length);
-    if(step===0||!state.active)return;
+    elapsed+=dt;
+    if(waiting&&elapsed>=7){
+      check=(check+1)%checks.length;
+      transmit(checks[check]);
+    }
+    const line=waiting?checks[check]:messages[step];
+    typed=reduced?line.length:Math.min(line.length,typed+dt*42);
+    copy.textContent=line.slice(0,Math.floor(typed));
+    panel.classList.toggle('typing',typed<line.length);
+    if(waiting||!state.active)return;
+    if(step===0){
+      if(typed>=line.length&&elapsed>5.5)enter(1);
+      return;
+    }
     if(step===1&&state.thrust>.1&&state.speed>.12)hold+=dt;
     if(step===2){hold=state.braking&&state.speed<.025&&state.spin<.006?hold+dt:0;}
     const read=typed>=messages[step].length&&elapsed>2;

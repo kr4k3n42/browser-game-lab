@@ -1,4 +1,4 @@
-import { rimRadius, deckHeight, deckTop, pitch } from './collision.ts';
+import { rimRadius, rimTube, deckHeight, deckTop, deckWidth, deckLength, pitch } from './collision.ts';
 import { Color3, Mesh, MeshBuilder, RawTexture, Scene, ShaderMaterial, TransformNode, Vector3, VertexData } from '@babylonjs/core';
 
 const vertex=`
@@ -287,7 +287,9 @@ function arc(part:Part,from:number,to:number,r:number,thickness:number,depth:num
 export function createStation(scene:Scene,finish:ShaderMaterial,position:Vector3,i:number) {
   const root=new TransformNode('artifact '+i,scene);
   root.position.copyFrom(position);
-  const h=deckHeight(i),y=deckTop;
+  // Model the original facets in local units, then stretch the plinth
+  // separately from the circular superstructure. Keep the root at unit scale.
+  const h=.52+i*.32,y=0;
   const deck=new Part(scene,finish);
   // Levitation plinth, split into strata around a suspended luminous core.
   deck.shell([[y-h,3.35,2.08],[y-h*.66,5.03,3.25],[y-.16,5.7,4.08],
@@ -313,30 +315,46 @@ export function createStation(scene:Scene,finish:ShaderMaterial,position:Vector3
       deck.panel([.68,.035,.036],[side*1.52,y-.112,2.007*z],quartz);
     }
   }
-  deck.join(root,'layered basalt');
+  // Paired rows of progressively shorter cuts give the deck a sense of
+  // scale and let pilots see how quickly the launch bed slips past.
+  for(const side of [-1,1]){
+    for(let k=-8;k<=8;k++){
+      const len=k%4===0?.24:k%2===0?.14:.078;
+      const z=k*.157;
+      deck.panel([len,.017,.012],[side*(2.41+len*.5),.004,z],k%4===0?pale:quartz);
+      if(k%4===0){
+        deck.panel([.062,.034,.14],[side*2.66,.005,z],obsidian);
+        deck.panel([.018,.009,.074],[side*2.66,.023,z],cold);
+      }
+    }
+  }
+  const plinth=deck.join(root,'layered basalt');
+  plinth.scaling.set(deckWidth/2.87,deckHeight(i)/h,deckLength/2.04);
+  plinth.position.y=deckTop;
+  const ringScale=rimRadius/2.72;
   const crest=new Part(scene,finish);
   const step=Math.PI/6;
   for(let j=0;j<12;j++){
     const a=j*step;
-    arc(crest,a-.239,a+.239,rimRadius+.074,.123,.155,0,basalt,.21);
-    arc(crest,a-.223,a+.223,rimRadius+.175,.076,.105,0,hematite,.69);
+    arc(crest,a-.239,a+.239,2.72+.074,.123,.155,0,basalt,.21);
+    arc(crest,a-.223,a+.223,2.72+.175,.076,.105,0,hematite,.69);
     for(const s of [-1,1]){
-      arc(crest,a-.203,a+.179,rimRadius+.082,.079,.029,s*.138,quartz,.74);
-      arc(crest,a-.182,a+.101,rimRadius+.071,.019,.016,s*.166,j%3===0?pale:obsidian,.52);
+      arc(crest,a-.203,a+.179,2.72+.082,.079,.029,s*.138,quartz,.74);
+      arc(crest,a-.182,a+.101,2.72+.071,.019,.016,s*.166,j%3===0?pale:obsidian,.52);
     }
     if(j%3===0){
-      arc(crest,a-.28,a+.28,rimRadius+.32,.073,.097,0,basalt,.97);
-      arc(crest,a-.22,a+.22,rimRadius+.39,.016,.035,0,pale,.93);
+      arc(crest,a-.28,a+.28,2.72+.32,.073,.097,0,basalt,.97);
+      arc(crest,a-.22,a+.22,2.72+.39,.016,.035,0,pale,.93);
     }
   }
   // Gapped crescents and small faceted lozenges have no visible fasteners.
   for(let j=0;j<6;j++){
     const a=(j*2+.5)*step;
     const x=Math.sin(a),y=Math.cos(a);
-    const tile=crest.panel([.224,.251,.348],[x*(rimRadius+.068),y*(rimRadius+.068),0],obsidian,.058);
+    const tile=crest.panel([.224,.251,.348],[x*(2.72+.068),y*(2.72+.068),0],obsidian,.058);
     tile.rotation.z=-a;
     for(const s of [-1,1]){
-      const rune=crest.panel([.083,.083,.019],[x*(rimRadius+.065),y*(rimRadius+.065),s*.177],cold);
+      const rune=crest.panel([.083,.083,.019],[x*(2.72+.065),y*(2.72+.065),s*.177],cold);
       rune.rotation.z=.785-a;
     }
   }
@@ -360,8 +378,8 @@ export function createStation(scene:Scene,finish:ShaderMaterial,position:Vector3
     arc(crest,a-.104,a+.104,3.261,.037,.063,0,quartz,.96);
     arc(crest,a-.068,a+.068,3.331,.018,.025,0,cold,.97);
   }
-  crest.join(root,'discontinuous arcs');
-  const ring=MeshBuilder.CreateTorus('luminous bore',{diameter:(rimRadius-.109)*2,thickness:.205,tessellation:96},scene);
+  crest.join(root,'discontinuous arcs').scaling.setAll(ringScale);
+  const ring=MeshBuilder.CreateTorus('luminous bore',{diameter:2*rimRadius-rimTube,thickness:rimTube,tessellation:96},scene);
   ring.parent=root;
   ring.rotation.x=Math.PI/2;
   ring.material=handholdMaterial(scene,false);
@@ -374,13 +392,18 @@ export function createBond(scene:Scene,finish:ShaderMaterial){
   const length=pitch;
   for(let j=0;j<6;j++){
     const a=(j+.5)*Math.PI/3;
-    const x=Math.sin(a)*2.95,y=Math.cos(a)*2.95;
-    part.panel([.012,.012,length],[x,y,length/2],pale);
+    const x=Math.sin(a)*(rimRadius+rimTube),y=Math.cos(a)*(rimRadius+rimTube);
+    part.panel([.038,.038,length],[x,y,length/2],pale);
+    // Depth marks along the field remain stationary as the pulse travels.
+    for(let n=1;n<10;n++){
+      const s=n%3===0?.32:.15;
+      part.panel([s,s,.16],[x,y,n*length/10],cold,.035).rotation.z=a+.785;
+    }
     for(const sign of [-1,1]){
       for(let k=0;k<5;k++){
-        const t=(.2+k*.135);
-        const d=.085-k*.014;
-        part.panel([d,d,.09],[x,y,sign<0?t:length-t],cold,.03).rotation.z=a+.7;
+        const t=(.85+k*.46);
+        const d=.26-k*.04;
+        part.panel([d,d,.22],[x,y,sign<0?t:length-t],cold,.03).rotation.z=a+.7;
       }
     }
   }

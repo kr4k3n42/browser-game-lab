@@ -12,23 +12,25 @@ import { createMobileControls, isMobileFlight } from './mobile';
 import { addWristRockets } from './rockets';
 import { updatePlanetRotation } from './planets';
 import { createCrossroads } from './crossroads';
-import { exits, type Region } from './passage';
+import { exits, gravityRisk, stabilize, suitAcceleration, type Region } from './passage';
 import { launchMomentum } from './recoil';
 import { createFlightTutorial } from './tutorial';
 import { createSuitCommentary } from './commentary';
 import { boxContact, artifactContact, boxesContact, collisionImpulse, deckHalf, deckCenter,
-  rimRadius, rimTube } from './collision';
-import { RingField, thrustStep, gains } from './rings';
+  rimRadius, rimTube, deckLength, stationBounds, launchPositions, pilotStart } from './collision';
+import { createLaunchFeedback } from './launch';
+import { RingField, thrustStep, cruise } from './rings';
 
 const canvas=document.querySelector<HTMLCanvasElement>('#flight')!;
 const engine=new Engine(canvas,true),scene=new Scene(engine);
 scene.clearColor=new Color4(.003,.006,.015,1);
 const camera=new FreeCamera('eyes',Vector3.Zero(),scene);camera.inputs.clear();camera.minZ=.03;
+let baseLens=1.15;
 function fitVisor(){
   // Preserve the horizon and outer exits when the game shares a narrow
   // desktop window with the editor. Wide screens keep the original lens.
   const aspect=engine.getAspectRatio(camera);
-  camera.fov=Math.max(1.15,Math.min(1.53,2*Math.atan(.88/aspect)));
+  camera.fov=baseLens=Math.max(1.15,Math.min(1.53,2*Math.atan(.88/aspect)));
 }
 fitVisor();
 camera.updateUpVectorFromRotation=true;
@@ -43,10 +45,11 @@ const finish=createFinish(scene,atlas,sunDirection);
 const starShell=createSky(scene,sunDirection,atlas,compact);
 const crossroads=createCrossroads(scene,starShell,atlas,sunDirection,compact,finish);
 const {transit,planets:planetSystem}=crossroads;
-const positions=[new Vector3(0,0,12),new Vector3(.7,.09,18.45),new Vector3(-.72,-.08,24.9)];
+const positions=launchPositions();
 const anchors=positions.map((position,i)=>createStation(scene,finish,position,i));
 const cargo=anchors.map((ring,i)=>({root:ring.parent as TransformNode, mass:180+i*100,radius:0, velocity:Vector3.Zero(), spin:Vector3.Zero(), orientation:Quaternion.Identity(), visited:false}));
 const field=new RingField(cargo);
+field.startLinked();
 const available=(i:number)=>cargo[i].root.isEnabled()&&!transit.falling(cargo[i]);
 const bonds=[createBond(scene,finish),createBond(scene,finish)];
 function illuminate(){
@@ -125,15 +128,7 @@ const gateMarkers=exits.map(()=>{
   marker.innerHTML='<span class="beacon-chevron">›</span><span class="route-tag"></span>';
   navigation.append(marker);return marker;
 });
-const gainLabel=document.createElement('div');
-gainLabel.id='ring-gain';gainLabel.hidden=true;
-document.body.append(gainLabel);
-let gainTime=0;
-function showGain(stage:number){
-  gainTime=.94;
-  gainLabel.textContent='+'+gains[stage-1].toFixed(1)+' m/s';
-  gainLabel.classList.toggle('cascade',stage>1);
-}
+const launchFX=createLaunchFeedback(scene,camera,compact);
 const crossingVeil=document.createElement('div');
 crossingVeil.id='crossing-veil';crossingVeil.hidden=true;
 const arrivalLabel=document.createElement('div');
@@ -160,6 +155,9 @@ function updateNavigation(){
     const depth=Math.max(.001,Math.abs(rel.z)),dist=rel.length();
     const x=rel.x/depth/tan/aspect*w/2,y=-rel.y/depth/tan*h/2;
     const shown=rel.z>0&&inside(x,y);
+    if(shown&&!gate.white&&velocity.length()>cruise&&Math.hypot(x,y)<.18*h){
+      marker.hidden=true;return;
+    }
     const arrow=marker.querySelector<HTMLElement>('.beacon-chevron')!;
     arrow.hidden=shown;
     let px=x,py=y;
@@ -186,17 +184,27 @@ function updateNavigation(){
     tag.hidden=!shown&&gate.white&&i!==1;
     tag.style.left=shown?'0px':-Math.sign(px)*Math.min(80,Math.abs(px))+'px';
     tag.style.top=shown?'0px':-Math.sign(py)*Math.min(21,Math.abs(py))+'px';
-    const title=gate.white?gate.destination.toUpperCase():'HORIZON';
-    tag.textContent=title+'  '+dist.toFixed(1)+' m';
+    tag.textContent=dist.toFixed(1)+' m';
   });
+  // Mark the nearest linked ring still ahead, from either end of the lane.
+  const group=field.linked;
+  let lead=-1;
+  if(group.length){
+    const forward=Vector3.Forward().applyRotationQuaternion(camera.rotationQuaternion!);
+    let closest=Infinity;
+    for(const j of group){
+      const offset=cargo[j].root.position.subtract(camera.position);
+      const score=offset.lengthSquared()+(Vector3.Dot(offset,forward)>0?0:1e9);
+      if(score<closest){lead=j;closest=score;}
+    }
+    if(field.includes(held))lead=held;
+  }
   cargo.forEach((c,i)=>{
     const delta=c.root.position.subtract(camera.position),local=rotate(delta,inverse);
     const depth=Math.max(Math.abs(local.z),.001);
     const x=local.x/depth/tan/aspect*w/2,y=-local.y/depth/tan*h/2;
     const marker=beacons[i];
     const distance=delta.length(),visible=local.z>0&&inside(x,y);
-    const group=field.linked;
-    const lead=group.length?(field.includes(held)?held:group[0]):-1;
     marker.hidden=!available(i)||distance<.1||field.includes(i)&&i!==lead;
     if(i<3&&!marker.hidden){
       const name=marker.querySelector<HTMLElement>('.beacon-name')!;
@@ -274,7 +282,6 @@ function grab(){
   gripOrientation=c.orientation.conjugate().multiply(body);
   held=index;attached=true;
   cargoHighlight(index,true);
-  if(!c.visited){c.visited=true;checkpoint++;}
   message.textContent='Grip secured. Thrusters now move the combined mass. Release Space to let go; Enter secures the anchor.';
 }
 const suitContacts=[new Vector3(),new Vector3(0,-.4,0),new Vector3(0,-.8,0),
@@ -285,7 +292,7 @@ function bumpStations(){
   for(let i=0;i<cargo.length;i++){
     const c=cargo[i];
     if(!c.root.isEnabled()||transit.falling(c))continue;
-    if(Vector3.DistanceSquared(c.root.position,position)>36)continue;
+    if(Vector3.DistanceSquared(c.root.position,position)>((c.radius||stationBounds)+2.3)**2)continue;
     for(const localPoint of suitContacts){
       const sample=position.add(rotate(localPoint,body));
       const local=rotate(sample.subtract(c.root.position),c.orientation.conjugate());
@@ -301,7 +308,7 @@ function bumpStations(){
         const impulse=-(1+.12)*closing/total;
         velocity.addInPlace(normal.scale(impulse*invA));
         c.velocity.subtractInPlace(normal.scale(impulse*invB));
-        message.textContent='Suit contact. Momentum transferred to station '+(i+1)+'.';
+        message.textContent='Suit contact. Momentum transferred.';
       }
     }
   }
@@ -315,7 +322,7 @@ function collideCargo(){
       // A loose fragment can pass through the opening. Resolve contact
       // against the actual rim or deck instead of a solid bounding ball.
       const delta=cb.root.position.subtract(ca.root.position);
-      if(delta.lengthSquared()>(6+cb.radius)**2)continue;
+      if(delta.lengthSquared()>(stationBounds+cb.radius)**2)continue;
       const hit=artifactContact(rotate(delta,ca.orientation.conjugate()),a,cb.radius);
       if(hit){
         const normal=rotate(hit.normal,ca.orientation);
@@ -336,9 +343,9 @@ function collideCargo(){
       }
       continue;
     }
-    if(Vector3.DistanceSquared(ca.root.position,cb.root.position)>118)continue;
+    if(Vector3.DistanceSquared(ca.root.position,cb.root.position)>(2*stationBounds)**2)continue;
     const separation=cb.root.position.subtract(ca.root.position);
-    if(Math.abs(Vector3.Dot(separation,rotate(Vector3.Forward(),ca.orientation)))>4.1
+    if(Math.abs(Vector3.Dot(separation,rotate(Vector3.Forward(),ca.orientation)))>deckLength*2+.15
       &&Math.abs(Quaternion.Dot(ca.orientation,cb.orientation))>.999999)continue;
     let hit=boxesContact(box(a),box(b));
     // Ring rims use small spheres against the other base; their holes stay open.
@@ -367,7 +374,7 @@ function collideCargo(){
     const impactSpeed=Vector3.Dot(ca.velocity.subtract(cb.velocity),hit.normal);
     if(collisionImpulse(ca.velocity,cb.velocity,hit.normal,ma,mb)>0){
       if((held===a||held===b)&&impactSpeed>=2)impactFlash=.9;
-      message.textContent='Station contact. Momentum exchanged between platforms.';
+      message.textContent='Contact. Momentum exchanged between objects.';
     }
   }
 }
@@ -385,7 +392,7 @@ const calmMessages=[
   'Small inputs. Slow corrections. You are flying a suit, not arguing with it.',
   'Hold S to stabilize. Panic remains an unsupported propulsion system.',
   'Coasting is not failure. It is physics doing its very specific job.',
-  'Check your closing speed. The platform is not expecting a hug at six metres per second.',
+  'Check your closing speed. That object is not expecting a hug at six metres per second.',
   'One thing at a time: breathe, orient, then make a small correction.',
   'Your suit believes in you. Its confidence is not a substitute for braking.',
   'You do not need to solve all of space right now. Just the next few metres.'
@@ -396,10 +403,10 @@ window.addEventListener('keydown',event=>{
     calmIndex=(calmIndex+1)%calmMessages.length;reassurance.textContent=calmMessages[calmIndex];
   }
 });
-let position=Vector3.Zero(),velocity=Vector3.Zero(),angular=Vector3.Zero(),body=Quaternion.Identity();
-let headX=0,headY=0,looking=false,active=false,paused=false,diagnostics=false,attached=false,checkpoint=0;
+let position=pilotStart(),velocity=Vector3.Zero(),angular=Vector3.Zero(),body=Quaternion.Identity();
+let headX=0,headY=0,looking=false,active=false,paused=false,diagnostics=false,attached=false;
 const mouseButtons=new Set<number>();
-const keys=new Set<string>();const goal=document.querySelector('#goal')!,telemetry=document.querySelector('#telemetry')!,gesture=document.querySelector('#gesture')!,message=document.querySelector('#message')!,hud=document.querySelector<HTMLElement>('#hud')!,button=document.querySelector<HTMLButtonElement>('#start')!;
+const keys=new Set<string>();const telemetry=document.querySelector('#telemetry')!,gesture=document.querySelector('#gesture')!,message=document.querySelector('#message')!,hud=document.querySelector<HTMLElement>('#hud')!,button=document.querySelector<HTMLButtonElement>('#start')!;
 const actionLabels:Record<string,string>={KeyQ:'Roll left',KeyW:'Forward',KeyE:'Roll right',KeyA:'Strafe left',KeyS:'Stabilize',KeyD:'Strafe right',KeyZ:'Headward',KeyX:'Reverse',KeyC:'Footward',Space:'Grab',Enter:'Anchor',NumpadEnter:'Anchor',ArrowUp:'Pitch up',ArrowDown:'Pitch down',ArrowLeft:'Yaw left',ArrowRight:'Yaw right',Tab:'Palm diagnostics',MouseLeft:'Head glance',MouseRight:'Head glance',ShiftLeft:'Headward',ShiftRight:'Headward'};
 document.querySelector('#left-keys')!.innerHTML=['Q','W','E','A','S','D','Z','X','C'].map(letter=>'<kbd data-code="Key'+letter+'">'+letter+'</kbd>').join('');
 const keyTiles=Array.from(document.querySelectorAll<HTMLElement>('[data-code]'));
@@ -503,7 +510,7 @@ function clearPlanetDebris(){
 }
 
 function clear(){if(held>=0&&!latched)releaseGrip();keys.clear();mouseButtons.clear();touchGlance=undefined;looking=false;diagnostics=false;}
-function reset(){position=Vector3.Zero();velocity=Vector3.Zero();angular=Vector3.Zero();body=Quaternion.Identity();headX=headY=0;checkpoint=0;attached=false;held=-1;latched=false;diagnostics=false;cargo.forEach((c,i)=>{c.root.position.copyFrom(positions[i]);c.velocity.setAll(0);c.spin.setAll(0);c.orientation=Quaternion.Identity();c.root.rotationQuaternion=c.orientation;c.visited=false;});clear();message.textContent='Approach anchor 1 below 1 m/s. Hold Space within 2.5 m.';}
+function reset(){position=pilotStart();velocity=Vector3.Zero();angular=Vector3.Zero();body=Quaternion.Identity();headX=headY=0;attached=false;held=-1;latched=false;diagnostics=false;cargo.forEach((c,i)=>{c.root.position.copyFrom(positions[i]);c.velocity.setAll(0);c.spin.setAll(0);c.orientation=Quaternion.Identity();c.root.rotationQuaternion=c.orientation;c.visited=false;});clear();message.textContent='';}
 let touchGlance:number|undefined;
 const inspection=createInspection(engine,atlas,canvas,()=>{
   // Stop command inputs while the turntable owns the keyboard. Releasing
@@ -527,17 +534,25 @@ function startPractice(){
   transit.reset(cargo);
   crossroads.show('Pelagic',true);
   crossroads.seed().forEach(addCargo);
-  field.reset();
-  arrivalTime=gainTime=0;impactFlash=0;
+  field.startLinked();
+  launchFX.enableAudio();launchFX.reset();
+  arrivalTime=0;impactFlash=0;
   arrivalLabel.hidden=true;crossingVeil.hidden=true;
 }
+document.querySelector<HTMLButtonElement>('#engage')!.onclick=()=>{
+  if(active||inspection.open||mobileControls.state.portrait)return;
+  startPractice();
+  canvas.focus({preventScroll:true});
+  void mobileControls.enableTilt?.();
+};
 button.onclick=()=>{
-  if(active&&paused&&!compact){
+  if(!active)return;
+  if(paused&&!compact){
     paused=false;
     button.textContent='RESET PRACTICE';
   }else startPractice();
 };
-window.addEventListener('keydown',e=>{if(['Space','Enter','NumpadEnter','ControlLeft','ControlRight','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(!active)return;if(e.code==='Escape'&&!e.repeat){paused=!paused;clear();button.textContent=paused?'RESUME (ESC)':'RESET PRACTICE';}if(paused)return;if(e.code==='Tab')diagnostics=true;if(e.code==='Space'&&!e.repeat)grab();if((e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat){if(latched)releaseGrip();else{if(held<0)grab();if(held>=0){latched=true;message.textContent='Anchor latched. Enter detaches; Space can be released.';}}}keys.add(e.code);});
+window.addEventListener('keydown',e=>{if(!active)return;if(['Space','Enter','NumpadEnter','ControlLeft','ControlRight','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'&&!e.repeat){paused=!paused;clear();button.textContent=paused?'RESUME (ESC)':'RESET PRACTICE';}if(paused)return;if(e.code==='Tab')diagnostics=true;if(e.code==='Space'&&!e.repeat)grab();if((e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat){if(latched)releaseGrip();else{if(held<0)grab();if(held>=0){latched=true;message.textContent='Anchor latched. Enter detaches; Space can be released.';}}}keys.add(e.code);});
 window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Tab')diagnostics=false;if(e.code==='Space'&&held>=0&&!latched)releaseGrip();});
 function suspendFlight(){
   if(!active)return;
@@ -612,15 +627,18 @@ canvas.addEventListener('pointerdown',event=>{
   switchTablet(index);
 },true);
 const mobileControls=createMobileControls({
-  start:()=>{if(!active)startPractice();else{paused=false;button.textContent='RESET PRACTICE';}},
+  resume:()=>{if(active){paused=false;button.textContent='RESET PRACTICE';}},
   anchor:()=>{if(!active||paused)return;if(latched)releaseGrip();else{if(held<0)grab();if(held>=0)latched=true;}},
   release:()=>{if(held>=0&&!latched)releaseGrip();}
 });
 const flightTutorial=createFlightTutorial(mobileControls.state.mobile,()=>{
-  const target=cargo.slice(0,3).find((_,i)=>available(i)&&!field.includes(i));
+  // Leave the linked launcher in place. Bring the lesson's loose rock
+  // within reach only after a deliberate stop, off the central flight path.
+  const target=cargo.slice(3).find((_,i)=>available(i+3));
   if(!target||transit.inTransit){flightTutorial.skipLesson();return;}
-  target.root.position.copyFrom(position.add(rotate(new Vector3(0,0,4),body)));
-  target.velocity.setAll(0);target.spin.setAll(0);target.orientation=body.clone();target.root.rotationQuaternion=target.orientation;
+  field.forget(target);
+  target.root.position.copyFrom(position.add(rotate(new Vector3(-1.58,0,1.85),body)));
+  target.velocity.setAll(0);target.spin.setAll(0);
   velocity.setAll(0);angular.setAll(0);
 },startPractice);
 const suitCommentary=createSuitCommentary();
@@ -651,7 +669,7 @@ const wristRockets=addWristRockets(scene,camera,hands.map(h=>h.hand),planetSyste
   if(field.separate(hit,held)){
     for(const i of linked){
       const c=cargo[i];
-      effects.impact(c.root.position.add(rotate(new Vector3(0,-2.74,0),c.orientation)),.71);
+      effects.impact(c.root.position.add(rotate(new Vector3(0,-rimRadius,0),c.orientation)),.71);
     }
   }
   const delta=impulse.scale(1/(target.mass+(attachedToTarget?astronautMass:0)));
@@ -677,8 +695,8 @@ function arrive(where:Region){
   crossroads.show(where);
   field.clearPasses();
   flightTutorial.skipLesson();
-  gainTime=0;arrivalTime=5;
-  arrivalLabel.textContent=where==='Interstice'?'INTERSTICE   /   Enter a white hole to cross over':where.toUpperCase();
+  launchFX.reset();arrivalTime=5;
+  arrivalLabel.textContent=where==='Interstice'?'SIGNAL RESTORED   /   NO POSITION FIX':'STAR FIELD CHANGED   /   NO CATALOG MATCH';
   arrivalLabel.hidden=false;
 }
 
@@ -705,15 +723,21 @@ if(active&&!paused){
   for(let substep=0;substep<steps;substep++){
   const worldThrust=rotate(thrust,body);
   if(held<0){
-    thrustStep(velocity,worldThrust,step*1.2);angular.addInPlace(turn.scale(step*.6));
-    if(braking){velocity.scaleInPlace(Math.exp(-step*1.8));angular.scaleInPlace(Math.exp(-step*2.8));}
+    thrustStep(velocity,worldThrust,step*suitAcceleration);angular.addInPlace(turn.scale(step*.6));
+    if(braking){
+      stabilize(transit.gates[0],{position,velocity},undefined,1,step);
+      angular.scaleInPlace(Math.exp(-step*2.8));
+    }
     body=body.multiply(Quaternion.RotationYawPitchRoll(angular.y*step,angular.x*step,angular.z*step)).normalize();
     position.addInPlace(velocity.scale(step));
   }else{
     const c=cargo[held],response=astronautMass/(astronautMass+c.mass);
-    thrustStep(c.velocity,worldThrust,step*1.2*response);
+    thrustStep(c.velocity,worldThrust,step*suitAcceleration*response);
     c.spin.addInPlace(rotate(turn,body).scale(step*.6*response));
-    if(braking){c.velocity.scaleInPlace(Math.exp(-step*1.8*response));c.spin.scaleInPlace(Math.exp(-step*2.8*response));}
+    if(braking){
+      stabilize(transit.gates[0],{position,velocity},c,response,step);
+      c.spin.scaleInPlace(Math.exp(-step*2.8*response));
+    }
   }
   cargo.forEach(c=>{
     if(!c.root.isEnabled())return;
@@ -732,24 +756,25 @@ if(active&&!paused){
   }
   if(held<0&&!transit.inTransit){
     const stage=field.pass('pilot',{position,velocity},.32,available);
-    if(stage)showGain(stage);
+    if(stage){
+      launchFX.launch(stage);
+      flightTutorial.skipLesson();
+    }
   }
   for(let i=3;i<cargo.length;i++){
     const c=cargo[i];
     if(available(i)){
       const stage=field.pass(c,{position:c.root.position,velocity:c.velocity},c.radius,available);
-      if(stage&&held===i)showGain(stage);
+      if(stage&&held===i)launchFX.launch(stage);
     }
   }
   const destination=transit.step(step,{position,velocity},held<0?undefined:cargo[held]);
   if(field.linked.some(i=>transit.falling(cargo[i])||transit.location(cargo[i])!==transit.location(cargo[field.linked[0]])))field.unlink();
   if(destination){arrive(destination);break;}
   }
-  gainTime=Math.max(0,gainTime-dt);
   arrivalTime=Math.max(0,arrivalTime-dt);
 }
-gainLabel.hidden=gainTime<=0||navigation.hidden;
-if(!gainLabel.hidden)gainLabel.style.opacity=String(Math.min(1,gainTime*3));
+launchFX.update(active&&!paused?dt:0,velocity,baseLens,!navigation.hidden);
 crossroads.advance(paused?0:dt);
 crossingVeil.hidden=transit.fade<=0;
 if(!crossingVeil.hidden)crossingVeil.style.opacity=String(transit.fade);
@@ -760,18 +785,22 @@ flightStatus.textContent=attached?'ANCHORED':velocity.length()<.02&&angular.leng
 updateMotionReadout();
 if(!active)impactFlash=0;
 updateCollisionWarning(paused?0:dt);
+const grip=held<0?undefined:cargo[held];
+const load=grip?(field.includes(held)?field.mass(held):grip.mass):0;
+const risk=active?gravityRisk(transit.gates[0],{position,velocity},grip,astronautMass/(astronautMass+load)):'clear';
+suitCommentary.setGravity(risk);
 starShell.position.copyFrom(position);
 suit.position.copyFrom(position);suit.rotationQuaternion=body;camera.position.copyFrom(position).addInPlace(pilotEyeOffset(headX).applyRotationQuaternion(body));camera.rotationQuaternion=body.multiply(Quaternion.RotationYawPitchRoll(headY,headX,0));hud.style.transform=`translate(${-headY*350}px,${headX*350}px)`;
 document.body.classList.toggle('looking-down',headX>.43);
 hands.forEach(h=>h.pose(dt,thrust,turn,braking,held>=0));
-reassurance.hidden=!diagnostics;
+reassurance.hidden=!diagnostics||risk!=='clear';
 updateBody();
 illuminate();
 optics.update(velocity.length(),angular.length());
 updateNavigation();
-flightTutorial.update(dt,{active,paused,speed:velocity.length(),spin:angular.length(),thrust:thrust.length(),braking,held:held>=0});
+flightTutorial.update(dt,{active,paused:paused||risk!=='clear',speed:velocity.length(),spin:angular.length(),thrust:thrust.length(),braking,held:held>=0});
 const losses=crossroads.losses();
 suitCommentary.update(dt,{active,paused,thrust:thrust.length(),turn:turn.length(),speed:velocity.length(),spin:angular.length(),distance:position.length(),outwardSpeed:Vector3.Dot(position,velocity)/Math.max(position.length(),.001),destroyed:losses.destroyed+cargo.filter(c=>!transit.location(c)).length,allPlanetsDestroyed:losses.empty});
 if(active&&!paused)updatePlanetRotation(planetSystem,dt);
-const nextCargo=cargo.find(c=>c.root.isEnabled()&&!c.visited);const distance=nextCargo?Vector3.Distance(position,nextCargo.root.position):0;goal.textContent=checkpoint===3?'ALL ANCHORS VISITED':`ANCHOR ${checkpoint+1} / 3 · ${distance.toFixed(1)} m`;telemetry.textContent=`${paused?'PAUSED · ESC TO RESUME':attached?`${latched?'ANCHORED':'GRIPPING'} · ${cargo[held].mass+astronautMass} kg`:'FREE DRIFT'} | ${velocity.length().toFixed(2)} m/s | ${(angular.length()*180/Math.PI).toFixed(1)} °/s`;const reachable=cargo.some(withinReach);gesture.textContent=attached?(latched?'ENTER · DETACH ANCHOR':'RELEASE SPACE · LET GO / ENTER · ANCHOR'):reachable?'HOLD SPACE · GRAB / ENTER · ANCHOR':diagnostics?'PALM DISPLAY · FLIGHT DISENGAGED':braking?'BOTH FISTS · STABILIZING':thrust.length()||turn.length()?'PINCH ENGAGED · THRUST ACTIVE':looking?'HEAD GLANCE HELD':'HANDS NEUTRAL · THRUST OFF';scene.render();});
+telemetry.textContent=`${paused?'PAUSED · ESC TO RESUME':attached?`${latched?'ANCHORED':'GRIPPING'} · ${cargo[held].mass+astronautMass} kg`:'FREE DRIFT'} | ${velocity.length().toFixed(2)} m/s | ${(angular.length()*180/Math.PI).toFixed(1)} °/s`;const reachable=cargo.some(withinReach);gesture.textContent=attached?(latched?'ENTER · DETACH ANCHOR':'RELEASE SPACE · LET GO / ENTER · ANCHOR'):reachable?'HOLD SPACE · GRAB / ENTER · ANCHOR':diagnostics?'PALM DISPLAY · FLIGHT DISENGAGED':braking?'BOTH FISTS · STABILIZING':thrust.length()||turn.length()?'PINCH ENGAGED · THRUST ACTIVE':looking?'HEAD GLANCE HELD':'HANDS NEUTRAL · THRUST OFF';scene.render();});
 window.addEventListener('resize',()=>{engine.resize();fitVisor();});

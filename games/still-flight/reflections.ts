@@ -2,11 +2,11 @@ import { FreeCamera, Matrix, MeshBuilder, Quaternion, RenderTargetTexture, Shade
   Texture, TransformNode, Vector3, type RawTexture, type Scene } from '@babylonjs/core';
 import { makeHelmet } from './helmet.ts';
 import { inkSuit } from './hardware.ts';
-import { deckTop } from './collision.ts';
+import { deckTop,deckWidth,deckLength } from './collision.ts';
 import type { createGlove } from './gloves.ts';
 
 const externalLayer=0x10000000;
-const halfWidth=2.31,halfDepth=1.82;
+export const halfWidth=deckWidth*2.31/2.87,halfDepth=deckLength*1.82/2.04;
 
 // The local camera looks up from the virtual eye underneath the slab.
 // Camera right is local +X, camera up is -Z. Offset the projection so
@@ -85,7 +85,7 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
   for(const mesh of exterior.getChildMeshes())mesh.layerMask=externalLayer;
   const resolution=compact?256:512;
   const mirrors=platforms.map((root,i)=>{
-    const pass=makeTarget(scene,'deck reflection '+i,resolution,resolution*25/32);
+    const pass=makeTarget(scene,'deck reflection '+i,resolution,Math.round(resolution*halfDepth/halfWidth));
     pass.camera.layerMask|=externalLayer;
     const face=glass(scene,root,pass.target);
     pass.target.renderListPredicate=m=>m.name!=='liquid mirror';

@@ -6,9 +6,9 @@ import { createSky } from './sky.ts';
 import { createAstronautBody, maxLookDown, pilotEyeOffset } from './body.ts';
 import { createInspectionScene } from './inspection.ts';
 import { createCrossroads } from './crossroads.ts';
-import { attraction, entrance, exits, systems } from './passage.ts';
-import { createReflections, placeMirrorCamera } from './reflections.ts';
-import { rimRadius, deckTop, deckHeight, artifactContact } from './collision.ts';
+import { attraction, entrance, exits, systems, suitAcceleration, balanceRadius, gravityRisk, stabilize } from './passage.ts';
+import { createReflections, placeMirrorCamera, halfWidth, halfDepth } from './reflections.ts';
+import { rimRadius, deckTop, deckHeight, artifactContact, launchPositions } from './collision.ts';
 import { createGlove } from './gloves.ts';
 import { createFinish, createStation } from './hardware.ts';
 import { createPlanetSystem, updatePlanetRotation } from './planets.ts';
@@ -41,18 +41,19 @@ for (const compact of [false,true]) {
   const finish=createFinish(scene,atlas,sun);
   const platforms=[];
   for(let i=0;i<3;i++){
-    const ring=createStation(scene,finish,new Vector3(0,0,12+6*i),i);
+    const ring=createStation(scene,finish,launchPositions()[i],i);
     platforms.push(ring.parent);
     const pieces=ring.parent.getChildMeshes();
     assert.equal(pieces.length,3);
     for(const piece of pieces)piece.computeWorldMatrix(true);
     function hits(x,y){
-      const ray=new Ray(new Vector3(x,y,0),Vector3.Forward(),40);
+      const ray=new Ray(new Vector3(x,y,0),Vector3.Forward(),120);
       return pieces.some(mesh=>ray.intersectsMesh(mesh).hit);
     }
     assert.ok(!hits(0,0),'The center of the ring stays open');
     assert.ok(!artifactContact(new Vector3(0,-1.78,0),i,.32));
-    assert.ok(!artifactContact(Vector3.Zero(),i,1.95));
+    assert.ok(!artifactContact(Vector3.Zero(),i,7.95));
+    assert.ok(!hits(7.95,0));
     assert.ok(artifactContact(new Vector3(0,deckTop+.09,.7),i,.15));
     assert.ok(artifactContact(new Vector3(rimRadius,0,0),i,.1));
     assert.ok(hits(rimRadius-.11,0),'The illuminated rim remains solid');
@@ -146,12 +147,12 @@ for (const compact of [false,true]) {
     assert.ok(placeMirrorCamera(camera,eye,root));
     const vp=camera.getViewMatrix(true).multiply(camera.getProjectionMatrix());
     for(const x of [-1,1])for(const z of [-1,1]){
-      const world=root.position.add(new Vector3(x*2.31,deckTop,z*1.82).applyRotationQuaternion(turn));
+      const world=root.position.add(new Vector3(x*halfWidth,deckTop,z*halfDepth).applyRotationQuaternion(turn));
       const ndc=Vector3.TransformCoordinates(world,vp);
       assert.ok(Math.abs(ndc.x-x)<.001&&Math.abs(ndc.y+z)<.001,'Reflection stays pinned to rotating glass');
     }
     root.rotationQuaternion=Quaternion.Identity();
-    assert.ok(!placeMirrorCamera(camera,new Vector3(0,-5,0),root));
+    assert.ok(!placeMirrorCamera(camera,new Vector3(0,deckTop-1,0),root));
   }
   optics.update(1.5,.21);
   scene.render();
@@ -212,7 +213,7 @@ for (const compact of [false,true]) {
   function travel(gate){
     const target=gate.destination;
     const aim=gate.center.subtract(pilot.position).normalize();
-    for(let k=0;k<1600;k++){
+    for(let k=0;k<5500;k++){
       pilot.velocity.addInPlace(aim.scale(1.2*dt));
       if(tick())break;
     }
@@ -225,8 +226,41 @@ for (const compact of [false,true]) {
   transit.reset([body]);
   const locals=network.seed();
   assert.equal(locals.filter(o=>o.root.isEnabled()).length,1);
-  assert.ok(attraction(2.4)===0&&attraction(2.1)<attraction(1.5)&&attraction(1.5)<attraction(.8));
-  body.root.position.copyFrom(entrance.center).scaleInPlace(.8);
+  // Gravity acts identically on loose cargo and the pilot. Test both sides
+  // of the point where a stationary astronaut can no longer escape.
+  assert.equal(attraction(balanceRadius),suitAcceleration);
+  assert.ok(balanceRadius>3.62,'Thrust runs out beyond the disk glow');
+  assert.equal(attraction(12)*4,attraction(6));
+  assert.equal(attraction(6)*4,attraction(3));
+  const atRange=distance=>{
+    pilot.position.copyFrom(entrance.center).addInPlaceFromFloats(0,0,-distance);
+    pilot.velocity.setAll(0);
+  };
+  const limit=balanceRadius*entrance.radius;
+  atRange(limit+10);
+  assert.equal(gravityRisk(entrance,pilot),'pull');
+  body.root.position.copyFrom(pilot.position);
+  assert.equal(gravityRisk(entrance,pilot,body,.45),'loaded');
+  tick();
+  assert.equal(pilot.velocity.z,body.velocity.z);
+  body.root.position.setAll(0);body.velocity.setAll(0);
+  for(let k=0;k<120;k++){pilot.velocity.z-=suitAcceleration*dt;tick();}
+  assert.ok(pilot.velocity.z<0);
+  assert.equal(gravityRisk(entrance,pilot),'clear');
+  atRange(limit-10);
+  assert.equal(gravityRisk(entrance,pilot),'overload');
+  for(let k=0;k<120;k++){pilot.velocity.z-=suitAcceleration*dt;tick();}
+  assert.ok(pilot.velocity.z>0);
+  const beforeBraking=pilot.velocity.z;
+  for(let k=0;k<120;k++){stabilize(entrance,pilot,undefined,1,dt);tick();}
+  assert.ok(pilot.velocity.z>beforeBraking,'Stabilization cannot overpower gravity');
+  atRange(limit+300);
+  pilot.velocity.set(80,0,60);
+  assert.equal(gravityRisk(entrance,pilot),'clear','A passing flight is safe');
+  pilot.velocity.set(0,0,-90);
+  assert.equal(gravityRisk(entrance,pilot),'clear','No alarm while retreating');
+  pilot.position.setAll(0);pilot.velocity.setAll(0);
+  body.root.position.copyFrom(entrance.center).addInPlaceFromFloats(0,0,-1.25*entrance.radius);
   body.velocity.copyFrom(entrance.center.normalizeToNew().scale(1.7));
   let contracting=false;
   for(let k=0;k<850&&body.root.isEnabled();k++){
@@ -239,7 +273,7 @@ for (const compact of [false,true]) {
   assert.ok(!body.root.isEnabled()&&pilot.velocity.length()===0);
   planets[0].mesh.setEnabled(false);
   for(const exit of [exits[1],exits[2],exits[0]]){
-    travel(entrance);
+    travel(transit.gates[0]);
     assert.ok(body.root.isEnabled()&&locals[0].root.isEnabled(),'The same collected objects reappear');
     travel(exit);
     assert.ok(!body.root.isEnabled());
@@ -250,7 +284,7 @@ for (const compact of [false,true]) {
   network.show('Pelagic',true);
   assert.ok(planets[0].mesh.isEnabled());
   // A fast grazing entry must commit to the crossing.
-  pilot.position.copyFrom(entrance.center).addInPlaceFromFloats(0,2.8,0);
+  pilot.position.copyFrom(entrance.center).addInPlaceFromFloats(0,.95*entrance.radius,0);
   pilot.velocity.set(24,0,0);
   for(let k=0;k<480&&transit.region==='Pelagic';k++)tick();
   assert.equal(transit.region,'Interstice');

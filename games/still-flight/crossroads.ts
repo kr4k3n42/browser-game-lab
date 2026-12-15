@@ -1,5 +1,6 @@
 import { MeshBuilder, VertexData, Quaternion, Vector3, type RawTexture, type Scene, type ShaderMaterial, type TransformNode } from '@babylonjs/core';
 import { createHorizons } from './horizons.ts';
+import { pilotStart } from './collision.ts';
 import { Transit, systems, type Region } from './passage.ts';
 import { createPlanetSystem } from './planets.ts';
 import type { createSky } from './sky.ts';
@@ -67,7 +68,7 @@ export function createCrossroads(scene:Scene,sky:ReturnType<typeof createSky>,at
       looseRock('Borealis',1,5.1,-2.4,15,.54),
       looseRock('Ember',0,3.5,1.8,11,.74),
       looseRock('Ember',1,-4.2,-2,13,1.02),
-      looseRock('Pelagic',2,-3.58,-.44,7.3,.54)
+      looseRock('Pelagic',2,-3.58,-.44,pilotStart().z+7.3,.54)
     ];
   }
   function advance(dt:number){sky.advance(dt);portals.advance(dt);}

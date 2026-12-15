@@ -120,7 +120,7 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
       if(bodyHit&&bodyHit.radius===0){
         // Ring platforms absorb the round but cannot be destroyed.
         onPlatformImpulse(bodyHit,shot.velocity.subtract(bodyHit.velocity).scale(.8));
-        notify('PLATFORM IMPACT · MOMENTUM TRANSFERRED');
+        notify('IMPACT · MOMENTUM TRANSFERRED');
       }else if(bodyHit){
         effects.impact(bodyHit.root.position,Math.max(.5,bodyHit.radius));
         onDestroy(bodyHit);notify('TARGET DESTROYED');

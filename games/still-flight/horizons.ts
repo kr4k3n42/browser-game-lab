@@ -1,5 +1,5 @@
 import { MeshBuilder, ShaderMaterial, Vector3, type Scene, type RawTexture } from '@babylonjs/core';
-import { entrance, exits, type Region, type Gate } from './passage.ts';
+import { entrance, localEntrance, routes, exits, type Region, type Gate } from './passage.ts';
 
 // Draw on the far wall of a bounded sphere. Rays use the current camera,
 // so the disk can turn edge-on, even in the mirror and rear displays.
@@ -116,8 +116,10 @@ export function createHorizons(scene:Scene,atlas:RawTexture){
     return {mesh,m,gate};
   }
   const surfaces=[entrance,...exits].map(horizon);
+  surfaces.push(horizon(localEntrance,0));
   function show(region:Region){
-    for(const {mesh,gate} of surfaces)mesh.setEnabled(gate.white===(region==='Interstice'));
+    const gates=routes(region);
+    for(const {mesh,gate} of surfaces)mesh.setEnabled(gates.includes(gate));
   }
   show('Pelagic');
   let clock=0;
