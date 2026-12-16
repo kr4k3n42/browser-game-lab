@@ -1,6 +1,6 @@
 import { Scene, TransformNode, Vector3, Quaternion, type ShaderMaterial } from '@babylonjs/core';
 import type { createGlove } from './gloves.ts';
-import { Part, alloy, ceramic, graphite, ivory, navy, red, rubber, seam } from './hardware.ts';
+import { Part, alloy, beacon, ceramic, graphite, ivory, navy, red, rubber, seam } from './hardware.ts';
 
 // Coordinates are suit-local. +Z is forward, origin at the eyes.
 function makePlastron(part:Part) {
@@ -187,6 +187,12 @@ function makeSleeves(scene:Scene,suit:TransformNode,finish:ShaderMaterial,side:n
   fore.panel([.006,.143,.009],[side*.09,-.188,.012],seam);
   fore.drum(.155,.014,[0,-.303,0],graphite);
   fore.drum(.156,.009,[0,-.285,0],alloy);
+  // The palm side of the sleeve is local -Z. The inset faces the wrist (-Y).
+  fore.panel([.077,.155,.055],[0,-.219,-.092],graphite,.014);
+  fore.panel([.063,.136,.014],[0,-.218,-.118],ceramic,.006);
+  fore.drum(.052,.014,[0,-.296,-.102],alloy);
+  fore.drum(.041,.006,[0,-.304,-.102],rubber);
+  fore.drum(.026,.004,[0,-.308,-.102],beacon);
   // Raised cuff, inset rails and engraved seams face the pilot.
   fore.drum(.171,.011,[0,-.256,0],seam,.174);
   fore.drum(.176,.019,[0,-.241,0],ivory,.181);
@@ -234,6 +240,9 @@ export function createAstronautBody(scene:Scene,suit:TransformNode,finish:Shader
     const side=i===0?-1:1;
     const shoulder=new Vector3(side*.233,-.319,0);
     const {upper,fore}=makeSleeves(scene,suit,finish,side);
+    const emitter=new TransformNode('underside emitter',scene);
+    emitter.parent=fore;
+    emitter.position.set(0,-.311,-.102);
     indicator.parent=fore;
     indicator.position.set(0,switchY,.118);
     if(inspection){
@@ -255,7 +264,7 @@ export function createAstronautBody(scene:Scene,suit:TransformNode,finish:Shader
       fore.scaling.y=Vector3.Distance(elbow,wrist)/.311;
       fore.rotationQuaternion=grip.multiply(Quaternion.RotationAxis(Vector3.Right(),-Math.PI/2));
     }
-    return {side,hand,shoulder,upper,fore};
+    return {side,hand,shoulder,upper,fore,emitter};
   });
   const update=()=>arms.forEach(({side,hand,shoulder,upper,fore})=>{
     if(inspection)return;
@@ -264,5 +273,5 @@ export function createAstronautBody(scene:Scene,suit:TransformNode,finish:Shader
     connect(upper,shoulder,elbow,.345);
     connect(fore,elbow,wrist,.311);
   });
-  return Object.assign(update,{torso});
+  return Object.assign(update,{torso,emitters:arms.map(arm=>arm.emitter)});
 }

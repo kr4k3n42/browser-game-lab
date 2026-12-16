@@ -11,7 +11,7 @@ const gravityMessages={
 export type SuitHabits={active:boolean;paused:boolean;thrust:number;turn:number;speed:number;spin:number;distance:number;outwardSpeed:number;destroyed:number;allPlanetsDestroyed:boolean};
 const remarks={
   firing:[
-    'That is eight rockets. Was one of them carrying a question?',
+    'That is eight photon shots. Was one of them carrying a question?',
     'Ammunition expenditure suggests you have mistaken navigation for a disagreement.',
     'I have reassigned your trigger finger from curious to managerial.'
   ],
@@ -49,6 +49,21 @@ export function createSuitCommentary(){
   alert.innerHTML='<div>SUIT COMPUTER · GRAVITY</div><p></p>';
   const warning=alert.querySelector('p')!;
   stack.append(alert);
+  const leak=document.createElement('section');
+  leak.id='oxygen-alert';leak.hidden=true;leak.setAttribute('role','alert');
+  leak.innerHTML='<div>SUIT COMPUTER · LIFE SUPPORT</div><p></p>';
+  stack.append(leak);
+  let oxygenState='';
+  function setOxygen(integrity:number,oxygen:number){
+    const state=integrity===100?'sealed':oxygen===0?'empty':oxygen<=25?'critical':'leak';
+    if(oxygenState===state)return;
+    oxygenState=state;
+    leak.hidden=state==='sealed';
+    document.body.classList.toggle('suit-leak',!leak.hidden);
+    const messages={sealed:'',leak:'Pressure is falling. Open Diagnostics and select Service suit to seal the leak and refill oxygen.',
+      critical:'Oxygen below 25%. Service the suit now.',empty:'Oxygen depleted. Emergency reserve engaged. Select Service suit.'};
+    leak.querySelector('p')!.textContent=messages[state];
+  }
   let risk:GravityRisk='clear';
   function setGravity(next:GravityRisk){
     if(next===risk)return;
@@ -75,7 +90,7 @@ export function createSuitCommentary(){
   }
   function reset(){setGravity('clear');clock=0;lastRemark=-12;shotTimes=[];destructionTimes=[];previousDestroyed=0;throttleTime=spinTime=visibleTime=typed=0;current='';panel.hidden=true;accessible.textContent='';text.textContent='';lastCategory.clear();pending.clear();emptySkySeen=false;}
   function queue(category:Habit){if(!pending.has(category))pending.set(category,clock);}
-  return {reset,setGravity,recordShot:()=>{shotTimes.push(clock);},update:(dt:number,state:SuitHabits)=>{
+  return {reset,setGravity,setOxygen,recordShot:()=>{shotTimes.push(clock);},update:(dt:number,state:SuitHabits)=>{
     if(!state.active||state.paused)return;
     clock+=dt;
     if(risk!=='clear'){

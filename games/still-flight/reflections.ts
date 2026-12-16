@@ -3,6 +3,7 @@ import { FreeCamera, Matrix, MeshBuilder, Quaternion, RenderTargetTexture, Shade
 import { makeHelmet } from './helmet.ts';
 import { inkSuit } from './hardware.ts';
 import { deckTop,deckWidth,deckLength } from './collision.ts';
+import { displayModes, type DisplayMode, type EquipmentReading } from './tablets.ts';
 import type { createGlove } from './gloves.ts';
 
 const externalLayer=0x10000000;
@@ -99,7 +100,11 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
     // glove's actual rotation, with overlap down the center of the suit.
     const lens=Quaternion.RotationYawPitchRoll(Math.PI-tablet.side*.55,-.092,0);
     target.renderListPredicate=m=>!m.isDescendantOf(suit)&&m.name!=='liquid mirror';
-    return {hand,tablet,camera,target,lens,live:true};
+    return {
+      hand,tablet,camera,target,lens,
+      mode:'Rear cameras' as DisplayMode,
+      dismissedAt:undefined as number|undefined
+    };
   });
 
   function schedule(target:RenderTargetTexture,needed:boolean){
@@ -109,7 +114,8 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
     if(i>=0&&!needed)list.splice(i,1);
   }
 
-  function update(speed:number,spin:number,power=1,rimLight?:Color4){
+  function update(speed:number,spin:number,power=1,rimLight?:Color4,
+    equipment:EquipmentReading[]=[],seconds=0){
     const inverseSuit=suit.rotationQuaternion!.conjugate();
     head.rotationQuaternion=inverseSuit.multiply(eyes.rotationQuaternion!);
     const lean=eyes.position.subtract(suit.position).applyRotationQuaternion(inverseSuit);
@@ -126,13 +132,17 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
       if(mirror.target.refreshRate!==rate)mirror.target.refreshRate=rate;
     }
     const visible=mirrors.some(m=>m.visible);
-    for(const s of screens){
-      const {tablet,camera,hand,target,live}=s;
+    for(const [index,s] of screens.entries()){
+      const {tablet,camera,hand,target,mode}=s;
+      const tool=equipment[index];
+      if(!tool?.preview)s.dismissedAt=undefined;
+      const showTool=mode==='Charge'||(tool?.preview&&s.dismissedAt!==tool.remaining);
       const world=tablet.screen.computeWorldMatrix(true);
       world.getTranslationToRef(camera.position);
       camera.rotationQuaternion=suit.rotationQuaternion!.multiply(Quaternion.FromEulerVector(hand.rotation)).multiply(s.lens);
-      const cameraOn=live&&power>0;
-      tablet.display(cameraOn?target:null,tablet.side<0?speed:spin*180/Math.PI,power,rimLight);
+      const cameraOn=mode==='Rear cameras'&&!showTool&&power>0;
+      tablet.display(cameraOn?target:null,tablet.side<0?speed:spin*180/Math.PI,
+        power,rimLight,showTool?tool:undefined,seconds);
       schedule(target,cameraOn&&(visible||eyes.isInFrustum(tablet.screen)));
     }
     // Render the hands first so their screens are current in the reflection.
@@ -140,9 +150,15 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
     scene.customRenderTargets.sort((a,b)=>Number(mirrors.some(m=>m.target===a))-Number(mirrors.some(m=>m.target===b)));
   }
 
-  function toggle(index?:number){
-    const live=index===undefined?!screens.every(s=>s.live):!screens[index].live;
-    screens.forEach((s,i)=>{if(index===undefined||i===index)s.live=live;});
+  function toggle(index?:number,equipment:EquipmentReading[]=[]){
+    const current=screens[index??0].mode;
+    const mixed=index===undefined&&screens.some(s=>s.mode!==current);
+    const next=mixed?displayModes[0]:displayModes[(displayModes.indexOf(current)+1)%displayModes.length];
+    screens.forEach((screen,i)=>{
+      if(index!==undefined&&i!==index)return;
+      screen.mode=next;
+      if(equipment[i]?.preview)screen.dismissedAt=equipment[i].remaining;
+    });
   }
 
   return {update,toggle,screens,mirrors,exterior};

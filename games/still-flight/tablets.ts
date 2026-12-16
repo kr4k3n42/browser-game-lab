@@ -5,11 +5,20 @@ import { Part, graphite, rubber, ceramic, ivory, red, alloy } from './hardware.t
 // when the hand comes close to the visor or appears in a deck mirror.
 const center=.018, level=.063, half=.052, cut=.008;
 const unlit=new Color4(0,0,0,0);
+export type EquipmentReading={
+  remaining:number;
+  capacity:number;
+  cooldown:number;
+  preview:boolean;
+};
+export const displayModes=['Rear cameras','Instruments','Charge'] as const;
+export type DisplayMode=typeof displayModes[number];
 const glass=`
 precision highp float;
 varying vec2 xy;
 uniform sampler2D feed;
 uniform float cameraMode,reading,side,power;
+uniform float remaining,capacity,cooldown,signalTime;
 uniform vec4 rimLight;
 float line(vec2 p,vec2 a,vec2 b){
   vec2 ab=b-a;
@@ -34,7 +43,33 @@ vec3 instrument(vec2 p,vec2 q,float edge){
   // Recessed glass with a fine inner border and four framing marks.
   float border=1.-smoothstep(.008,.027,abs(edge-.936));
   col+=aqua*border*.32;
-  if(cameraMode>.5){
+  if(capacity>0.){
+    // The segmented reserve and cooldown line use the equipped tool's own scale.
+    float unit=clamp((p.x+.77)/1.54,0.,.99999);
+    float cell=unit*capacity;
+    float gap=min(.11,.014*capacity);
+    float slot=smoothstep(0.,gap,min(fract(cell),1.-fract(cell)));
+    vec2 rect=abs(p-vec2(0.,-.08))-vec2(.79,.225);
+    float d=max(rect.x,rect.y);
+    float outline=1.-smoothstep(.012,.039,abs(d));
+    float inside=1.-smoothstep(-.063,-.042,d);
+    vec3 blue=vec3(.12,.65,1.);
+    vec3 gold=vec3(1.,.79,.18);
+    vec3 ink=remaining<=1.?gold:blue;
+    float blink=remaining==1.?mix(.22,1.,smoothstep(-.24,.24,cos(signalTime*9.42))):1.;
+    float pulse=.65+.35*cos(signalTime*2.62);
+    float charge=remaining==0.?pulse:slot*mix(.10,1.,1.-step(remaining,cell));
+    col+=ink*blink*(outline*.76+inside*charge);
+    // A bolt over the bar, and a shrinking hot line beneath it.
+    vec2 b=p-vec2(0.,.47);
+    float bolt=max(line(b,vec2(.08,.19),vec2(-.1,-.01)),line(b,vec2(-.1,-.01),vec2(.1,.01)));
+    bolt=max(bolt,line(b,vec2(.1,.01),vec2(-.08,-.19)));
+    col+=ink*bolt;
+    if(cooldown>0.){
+      float rail=line(p,vec2(-.72,-.55),vec2(.72,-.55));
+      col+=vec3(1.,.49,.19)*rail*mix(.18,1.,step(p.x,1.44*cooldown-.72));
+    }
+  }else if(cameraMode>.5){
     // A horizontal flip puts a target to the pilot's left on screen left.
     vec2 uv=vec2(.5)+p*vec2(-.49,.49);
     vec3 view=texture2D(feed,uv).rgb;
@@ -143,12 +178,15 @@ export function createTablet(scene:Scene,palm:TransformNode,side:number){
       varying vec2 xy;
       void main(){xy=position.xz/${half};gl_Position=worldViewProjection*vec4(position,1.);}`,
     fragmentSource:glass
-  },{attributes:['position'],uniforms:['worldViewProjection','cameraMode','reading','side','power','rimLight'],samplers:['feed']});
+  },{attributes:['position'],uniforms:['worldViewProjection','cameraMode','reading','side','power','rimLight',
+    'remaining','capacity','cooldown','signalTime'],samplers:['feed']});
   screen.material=lcd;
   lcd.setFloat('side',side).setFloat('reading',0).setFloat('cameraMode',0);
   lcd.setFloat('power',0).setColor4('rimLight',unlit);
-  function display(source:BaseTexture|null,value:number,power:number,rimLight=unlit){
+  function display(source:BaseTexture|null,value:number,power:number,rimLight=unlit,equipment?:EquipmentReading,seconds=0){
     lcd.setFloat('power',power).setColor4('rimLight',rimLight);
+    lcd.setFloat('remaining',equipment?.remaining??0).setFloat('capacity',equipment?.capacity??0);
+    lcd.setFloat('cooldown',equipment?.cooldown??0).setFloat('signalTime',seconds);
     lcd.setFloat('reading',value).setFloat('cameraMode',source?1:0);
     if(source)lcd.setTexture('feed',source);
   }

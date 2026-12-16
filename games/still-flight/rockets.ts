@@ -1,37 +1,40 @@
 import { Scene, FreeCamera, TransformNode, Mesh, MeshBuilder, Vector3, Quaternion, StandardMaterial, Color3, Ray } from '@babylonjs/core';
 import { createFlightEffects, mineralColors } from './effects.ts';
 import type { PlanetTarget } from './planets';
+import { PhotonBlaster, type SuitSupplies } from './supplies.ts';
 export type FragmentBody={root:TransformNode;mass:number;radius:number;velocity:Vector3;spin:Vector3;orientation:Quaternion;visited:boolean};
 
-export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNode[],planets:PlanetTarget[],effects:ReturnType<typeof createFlightEffects>,canFire:()=>boolean,onFragment:(fragment:FragmentBody)=>void,onLaunch:(direction:Vector3)=>Vector3,getBodies:()=>FragmentBody[]=()=>[],onDestroy:(body:FragmentBody)=>void=body=>body.root.setEnabled(false),onPlatformImpulse:(body:FragmentBody,impulse:Vector3)=>void=(body,impulse)=>body.velocity.addInPlace(impulse.scale(1/body.mass))){
+export function addWristRockets(scene:Scene,camera:FreeCamera,emitters:TransformNode[],planets:PlanetTarget[],effects:ReturnType<typeof createFlightEffects>,canFire:()=>boolean,supplies:SuitSupplies,onFragment:(fragment:FragmentBody)=>void,onLaunch:(direction:Vector3)=>Vector3,getBodies:()=>FragmentBody[]=()=>[],onDestroy:(body:FragmentBody)=>void=body=>body.root.setEnabled(false),onPlatformImpulse:(body:FragmentBody,impulse:Vector3)=>void=(body,impulse)=>body.velocity.addInPlace(impulse.scale(1/body.mass))){
   const material=(name:string,color:string,emissive=false)=>{
     const m=new StandardMaterial(name,scene);m.diffuseColor=Color3.FromHexString(color);m.specularColor=new Color3(.08,.08,.08);
     if(emissive){m.disableLighting=true;m.emissiveColor=m.diffuseColor;}return m;
   };
-  const shell=material('rocket shell','#b5c9cc');
-  const flame=material('rocket flame','#ffb75b',true);
+  const shell=material('photon core','#c0ffff',true);
+  const flame=material('photon trail','#61dddd',true);
   const rocks=planets.map(p=>{
     const rock=material(p.mesh.name+' minerals','#536172');
     rock.diffuseColor=mineralColors[p.mesh.name]??rock.diffuseColor;
     rock.emissiveColor=rock.diffuseColor.scale(.13);
     return rock;
   });
-  const mounts=hands.map((hand,i)=>{
-    const mount=new TransformNode('wrist launcher '+i,scene);mount.parent=hand;mount.position.set(0,.09,-.04);
-    // The glove's integrated wrist module replaces the old exposed cylinder.
-    return mount;
-  });
   const shots:{mesh:TransformNode;glow:Mesh;exhaust:Mesh;velocity:Vector3;direction:Vector3;motorTime:number;age:number}[]=[];
   const fragments:FragmentBody[]=[];
-  let cooldown=0,side=0,noticeTime=0;
+  let noticeTime=0;
   const mobile=document.querySelector('.mobile-holds');
-  const fireButton=document.createElement('button');
-  fireButton.id='fire-rockets';
-  fireButton.type='button';
-  fireButton.textContent=mobile?'FIRE':'F';
-  fireButton.title='Fire photon launcher (F)';
-  fireButton.setAttribute('aria-label',fireButton.title);
-  (mobile??document.querySelector('#left-keys')!).append(fireButton);
+  const blasters=[new PhotonBlaster(),new PhotonBlaster()];
+  const buttons=['F','J'].map((key,side)=>{
+    const button=document.createElement('button');
+    const hand=side===0?'Left':'Right';
+    button.id=side===0?'fire-rockets':'fire-right';
+    button.className='blaster-key';
+    button.type='button';
+    button.textContent=mobile?hand.toUpperCase():key;
+    button.title=hand+' photon blaster ('+key+')';
+    button.setAttribute('aria-label',button.title);
+    (mobile??document.querySelector(side===0?'#left-keys':'.right-keys')!).append(button);
+    button.onclick=()=>launch(side);
+    return button;
+  });
   const notice=document.createElement('div');notice.id='rocket-status';notice.setAttribute('role','status');document.body.append(notice);
   function notify(text:string){
     notice.textContent=text;
@@ -53,41 +56,44 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
       fragments.push(fragment);onFragment(fragment);
     }
   }
-  function launch(){
-    if(!canFire()||cooldown>0)return;
-    cooldown=.4;
-    fireButton.classList.add('pressed');
-    const mount=mounts[side++%mounts.length];mount.computeWorldMatrix(true);
-    const origin=Vector3.TransformCoordinates(new Vector3(0,0,.22),mount.getWorldMatrix());
+  function launch(side:number){
+    if(!canFire())return;
+    const blocked=blasters[side].fire(supplies);
+    if(blocked){if(blocked!=='Cycling')notify((side===0?'LEFT':'RIGHT')+' · '+blocked);return;}
+    buttons[side].classList.add('pressed');
+    const origin=emitters[side].computeWorldMatrix(true).getTranslation();
     const direction=camera.getForwardRay().direction.normalize();
     const target=camera.position.add(direction.scale(1500));
     const travel=target.subtract(origin).normalize();
-    const missile=new TransformNode('fired rocket',scene);missile.position.copyFrom(origin);
+    const missile=new TransformNode('photon bolt '+side,scene);missile.position.copyFrom(origin);
     const axis=Vector3.Cross(Vector3.Up(),travel),angle=Math.acos(Math.max(-1,Math.min(1,travel.y)));
     missile.rotationQuaternion=axis.lengthSquared()>1e-8?Quaternion.RotationAxis(axis.normalize(),angle):Quaternion.RotationAxis(Vector3.Right(),angle);
-    const body=MeshBuilder.CreateCylinder('rocket',{height:.5,diameter:.09,tessellation:8},scene);body.parent=missile;body.material=shell;
-    const nose=MeshBuilder.CreateCylinder('rocket nose',{height:.17,diameterTop:0,diameterBottom:.09,tessellation:8},scene);nose.parent=missile;nose.position.y=.335;nose.material=shell;
-    const exhaust=MeshBuilder.CreateCylinder('rocket exhaust',{height:.65,diameterTop:.08,diameterBottom:0,tessellation:8},scene);exhaust.parent=missile;exhaust.position.y=-.55;exhaust.material=flame;
+    const body=MeshBuilder.CreateSphere('photon pulse',{diameter:.14,segments:8},scene);body.scaling.y=4;body.parent=missile;body.material=shell;
+    const exhaust=MeshBuilder.CreateCylinder('pulse trail',{height:.65,diameterTop:.08,diameterBottom:0,tessellation:8},scene);exhaust.parent=missile;exhaust.position.y=-.55;exhaust.material=flame;
     const glow=effects.exhaust();
     glow.position.copyFrom(origin);
+    glow.scaling.setAll(.1);
+    missile.scaling.setAll(.06);
     shots.push({mesh:missile,glow,exhaust,velocity:onLaunch(travel),direction:travel,motorTime:0,age:0});
   }
-  fireButton.onclick=launch;
-  window.addEventListener('keydown',event=>{if(event.code==='KeyF'&&!event.repeat&&!event.ctrlKey&&!event.metaKey){event.preventDefault();launch();}});
+  window.addEventListener('keydown',event=>{
+    if(!['KeyF','KeyJ'].includes(event.code)||event.repeat||event.altKey||event.metaKey||event.ctrlKey)return;
+    event.preventDefault();launch(event.code==='KeyF'?0:1);
+  });
   function clearTransient(){
     shots.splice(0).forEach(s=>{s.mesh.dispose();s.glow.dispose();});
     effects.reset();noticeTime=0;notice.textContent='';
-    fireButton.classList.remove('pressed');
+    buttons.forEach(button=>button.classList.remove('pressed'));
   }
   function reset(){
     clearTransient();
     fragments.splice(0).forEach(f=>f.root.dispose());
-    planets.forEach(p=>{p.mesh.setEnabled(true);if(p.initialRotation)p.mesh.rotationQuaternion=p.initialRotation.clone();});cooldown=0;notice.textContent='';
+    planets.forEach(p=>{p.mesh.setEnabled(true);if(p.initialRotation)p.mesh.rotationQuaternion=p.initialRotation.clone();});blasters.forEach((_,side)=>{blasters[side]=new PhotonBlaster();});notice.textContent='';
   }
   scene.onBeforeRenderObservable.add(()=>{
     if(!canFire())return;
-    const dt=Math.min(scene.getEngine().getDeltaTime()/1000,.04);cooldown=Math.max(0,cooldown-dt);
-    if(cooldown<=.25)fireButton.classList.remove('pressed');
+    const dt=Math.min(scene.getEngine().getDeltaTime()/1000,.04);
+    buttons.forEach((button,side)=>button.classList.toggle('pressed',blasters[side].flashing));
     effects.update(dt);
     if(noticeTime>0){
       noticeTime-=dt;
@@ -101,7 +107,11 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
       const luminous=burn>0;
       shot.exhaust.setEnabled(luminous);
       shot.glow.setEnabled(luminous);
-      if(luminous)shot.glow.position.copyFrom(shot.mesh.position).subtractInPlace(shot.direction.scale(.32));
+      // Grow the trail as the bolt clears the sleeve, keeping its tail in front of the port.
+      const size=Math.min(1,shot.age*11);
+      shot.mesh.scaling.setAll(size);
+      shot.glow.scaling.setAll(size);
+      if(luminous)shot.glow.position.copyFrom(shot.mesh.position).subtractInPlace(shot.direction.scale(.32*size));
       // Swept sphere intersection prevents fast rockets passing through the planet.
       const segmentHit=(center:Vector3,radius:number)=>{
         const offset=previous.subtract(center),a=step.lengthSquared(),b=2*Vector3.Dot(offset,step),c=offset.lengthSquared()-radius*radius;
@@ -137,5 +147,5 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,hands:TransformNod
       if(nearest<Infinity||shot.age>15){shot.mesh.dispose();shot.glow.dispose();shots.splice(i,1);}
     }
   });
-  return {reset,clearTransient,get charging(){return cooldown>0;}};
+  return {reset,clearTransient,blasters};
 }
