@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Still — Flight Lab</title></head>
 <body><a class="lab-back" href="../../">← Game Lab</a><canvas id="flight" tabindex="-1" aria-label="Astronaut flight practice"></canvas>
-<button type="button" id="engage">Engage Manual Control</button>
 <button type="button" id="inspect" aria-controls="inspection">Diagnostics <span>V</span></button>
 <section id="inspection" aria-label="Suit diagnostics" hidden>
   <header>
@@ -19,9 +18,18 @@
     <button data-part="visor" data-view="0"><span>Visor visibility</span><b>100% · Clear</b></button>
     <button data-part="telemetry" data-view="90" class="quiet"><span>Telemetry</span><b>No signals detected</b></button>
     <button data-part="nozzles" data-view="180"><span>Thrust nozzles</span><b>Clear · Operational</b></button>
-    <button data-part="launchers" data-view="38"><span>Photon launchers</span><b>Fully charged</b></button>
+    <button data-part="launchers" data-view="38"><span>Photon blasters</span><b>L 6/6 · R 6/6</b></button>
     <button data-part="seal" data-view="0"><span>Suit integrity</span><b>100% · No leaks</b></button>
     <button data-part="gloves" data-view="-38"><span>Hand displays</span><b>Standby</b></button>
+  </div>
+  <div class="diag-service">
+    <div class="supply-readings" aria-label="Suit reserves">
+      <span>Oxygen <b data-oxygen>100%</b></span>
+      <span>Battery <b data-battery>100%</b></span>
+      <span>Water <b data-water>100%</b></span>
+    </div>
+    <button type="button" data-service title="Seal leaks, refill reserves and recharge both blasters">Service suit</button>
+    <span class="service-feedback" role="status"></span>
   </div>
   <footer>
     <span class="diag-hint">↔ &nbsp; Drag to rotate</span>
@@ -35,4 +43,4 @@
     <span class="diag-bearing" aria-hidden="true"></span>
   </footer>
 </section>
-<div id="helmet"><div id="hud"><span>STILL / FLIGHT LAB</span><p id="telemetry"></p><p id="message" aria-live="polite"></p><div class="cross">＋</div><p id="gesture"></p></div></div><aside><h1>STILL</h1><p>Flight control prototype</p><div class="keyboard-footer"><div class="left-cluster"><kbd data-code="Tab" class="tab-key">TAB</kbd><div id="left-keys" class="key-grid"></div></div><div class="center-keys"><div id="action-name" aria-live="polite"> </div><div class="mouse-outline" aria-label="Hold either mouse button to look"><div class="mouse-left" data-code="MouseLeft"></div><div class="mouse-right" data-code="MouseRight"></div><div class="mouse-wheel"></div></div><kbd data-code="Space" class="space-key">SPACE</kbd></div><div class="right-keys"><kbd data-code="Enter" class="enter-key">ENTER ↵</kbd><div class="arrow-grid"><kbd data-code="ArrowUp" class="up-key">↑</kbd><kbd data-code="ArrowLeft">←</kbd><kbd data-code="ArrowDown">↓</kbd><kbd data-code="ArrowRight">→</kbd></div></div></div><div class="practice-actions"><button id="start" type="button">RESET</button></div><small>Keyboard + mouse required. Gesture poses are proposed mappings for future VR testing.</small></aside><script type="module" src="./main.ts"></script></body></html>
+<div id="helmet"><div id="hud"><span>STILL / FLIGHT LAB</span><p id="telemetry"></p><p id="message" aria-live="polite"></p><div class="cross">＋</div><p id="gesture"></p></div></div><aside><h1>STILL</h1><p>Flight control prototype</p><div class="keyboard-footer"><div class="left-cluster"><kbd data-code="Tab" class="tab-key">TAB</kbd><div id="left-keys" class="key-grid"></div></div><div class="center-keys"><div id="action-name" aria-live="polite"> </div><div class="mouse-outline" aria-label="Hold either mouse button to look"><div class="mouse-left" data-code="MouseLeft"></div><div class="mouse-right" data-code="MouseRight"></div><div class="mouse-wheel"></div></div><div class="space-slot"><kbd data-code="Space" class="space-key">SPACE</kbd><button type="button" id="engage" aria-keyshortcuts="Space" autofocus>Engage Manual Control</button></div></div><div class="right-keys"><kbd data-code="Enter" class="enter-key">ENTER ↵</kbd><div class="arrow-grid"><kbd data-code="ArrowUp" class="up-key">↑</kbd><kbd data-code="ArrowLeft">←</kbd><kbd data-code="ArrowDown">↓</kbd><kbd data-code="ArrowRight">→</kbd></div></div></div><div class="practice-actions"><button id="start" type="button">RESET</button></div><small>Keyboard + mouse required. Gesture poses are proposed mappings for future VR testing.</small></aside><script type="module" src="./main.ts"></script></body></html>

@@ -1,3 +1,4 @@
+import type { SuitSupplies, PhotonBlaster } from './supplies.ts';
 import { Scene, FreeCamera, Matrix, Vector2, Vector3, TransformNode, MeshBuilder, ShaderMaterial, type Engine, type RawTexture } from '@babylonjs/core';
 import { createFinish, inkSuit } from './hardware.ts';
 import { createGlove } from './gloves.ts';
@@ -17,7 +18,8 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
   const suit=new TransformNode('display suit',scene);
   const gloves=[-1,1].map(side=>createGlove(scene,suit,finish,side));
   for(const glove of gloves)glove.pose(.012,Vector3.Zero(),Vector3.Zero(),false,false);
-  createAstronautBody(scene,suit,finish,gloves,true)();
+  const body=createAstronautBody(scene,suit,finish,gloves,true);
+  body();
   makeHelmet(scene,suit,finish,atlas,sun);
   inkSuit(scene,suit);
   // A quiet, fixed backdrop keeps the scan readable as the suit turns.
@@ -54,7 +56,7 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
 
   // Physical landmarks in the display model. Use the actual cuff and
   // screen transforms so the leaders stay registered to either hand.
-  const wrists=gloves.map(g=>g.indicator.computeWorldMatrix(true).getTranslation());
+  const wrists=body.emitters.map(port=>port.computeWorldMatrix(true).getTranslation());
   const screens=gloves.map(g=>g.tablet.screen.computeWorldMatrix(true).getTranslation());
   const points={
     visor:[new Vector3(0,.01,.201)],
@@ -82,7 +84,7 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
   return {scene,render,project};
 }
 
-export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanvasElement,onEnter:()=>void){
+export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanvasElement,onEnter:()=>void,onService:()=>void){
   const trigger=document.querySelector<HTMLButtonElement>('#inspect')!;
   const panel=document.querySelector<HTMLElement>('#inspection')!;
   const close=panel.querySelector<HTMLButtonElement>('[data-close]')!;
@@ -90,6 +92,12 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   const presets=Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-angle]'));
   const links=panel.querySelector<SVGSVGElement>('.diag-leads')!;
   const bearing=panel.querySelector<HTMLElement>('.diag-bearing')!;
+  const oxygen=panel.querySelector<HTMLElement>('[data-oxygen]')!;
+  const battery=panel.querySelector<HTMLElement>('[data-battery]')!;
+  const water=panel.querySelector<HTMLElement>('[data-water]')!;
+  const service=panel.querySelector<HTMLButtonElement>('[data-service]')!;
+  const feedback=panel.querySelector<HTMLElement>('.service-feedback')!;
+  service.onclick=()=>{onService();feedback.textContent='Service complete';};
   const health=panel.querySelector<HTMLElement>('.diag-health')!;
   type Model=ReturnType<typeof createInspectionScene>;
   type Part=Parameters<Model['project']>[0];
@@ -120,6 +128,7 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   }
   function toggle(){
     if(panel.hidden){
+      feedback.textContent='';
       display??=createInspectionScene(engine,atlas);
       onEnter();
     }
@@ -169,15 +178,20 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   canvas.addEventListener('lostpointercapture',()=>{lastX=undefined;});
 
   let previous='';
-  function annotate(online:boolean,charging:boolean,screens:{live:boolean}[],integrity:number){
+  function annotate(online:boolean,screens:{mode:string}[],integrity:number,supplies:SuitSupplies,blasters:PhotonBlaster[]){
     const width=panel.clientWidth,height=panel.clientHeight;
-    const cameras=screens.filter(s=>s.live).length;
-    const key=[width,height,angle,detail,online,charging,cameras,focus,integrity].join('/');
+    const mode=screens[0].mode===screens[1].mode?screens[0].mode:'Split view';
+    const charge='L '+blasters[0].reading+' · R '+blasters[1].reading;
+    const air=supplies.oxygenDisplay,power=Math.ceil(supplies.battery)+'%',fluid=Math.ceil(supplies.water)+'%';
+    const key=[width,height,angle,detail,online,charge,mode,focus,integrity,air,power,fluid].join('/');
     if(previous===key)return;
     previous=key;
+    oxygen.textContent=air;battery.textContent=power;water.textContent=fluid;
+    service.disabled=!online;
+    if(supplies.oxygen===0)feedback.textContent='Oxygen depleted · service required';
     const severity=integrity===100?'nominal':integrity>25?'damaged':'critical';
     panel.dataset.integrity=severity;
-    health.textContent=integrity===100?'Systems nominal':integrity===0?'Seal breached':
+    health.textContent=supplies.oxygen===0?'Emergency reserve active':integrity===100?'Systems nominal':integrity===0?'Seal breached':
       severity==='critical'?'Integrity critical':'Suit damaged';
     const degrees=(Math.round(angle*180/Math.PI)%360+360)%360;
     bearing.textContent=String(degrees).padStart(3,'0')+'°';
@@ -186,9 +200,9 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
       const {part,button,value,helmet}=item;
       button.hidden=detail&&!helmet;
       button.setAttribute('aria-pressed',String(part===focus));
-      const reading=part==='seal'?integrity+'% · '+(integrity===100?'No leaks':integrity===0?'Breach':integrity<=25?'Critical':'Damaged'):
-        part==='launchers'?(charging?'Recharging':'Fully charged'):
-        part==='gloves'?(!online?'Standby':cameras===2?'Rear cameras':cameras===1?'Split view':'Instruments'):null;
+      const reading=part==='seal'?integrity+'% · '+(integrity===100?'No leaks':integrity===0?'Breach':integrity<=25?'Critical leak':'Leaking'):
+        part==='launchers'?charge:
+        part==='gloves'?(online?mode:'Standby'):null;
       if(reading&&value.textContent!==reading)value.textContent=reading;
     }
     // Read all six boxes together, then update the SVG without moving the labels.
@@ -214,8 +228,9 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
     });
   }
   return {
+    enter(){if(panel.hidden)toggle();},
     get open(){return !panel.hidden;},
-    render(showButton:boolean,online:boolean,charging:boolean,screens:{live:boolean}[],integrity:number){
+    render(showButton:boolean,online:boolean,screens:{mode:string}[],integrity:number,supplies:SuitSupplies,blasters:PhotonBlaster[]){
       if(trigger.hidden===showButton)trigger.hidden=!showButton;
       if(showButton)trigger.dataset.damaged=String(integrity<100);
       if(panel.hidden)return;
@@ -225,7 +240,7 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
         else angle+=delta*(1-Math.exp(-engine.getDeltaTime()*.013));
       }
       display!.render(angle,detail,online);
-      annotate(online,charging,screens,integrity);
+      annotate(online,screens,integrity,supplies,blasters);
     }
   };
 }

@@ -1,5 +1,6 @@
 import { Engine, Scene, FreeCamera, Vector3, Quaternion, Matrix, Color3, Color4, HemisphericLight, DirectionalLight, TransformNode, type ShaderMaterial } from '@babylonjs/core';
 import './style.css';
+import { SuitSupplies } from './supplies';
 import { createInspection } from './inspection';
 import { createFinish, inkSuit, createStation, createBond } from './hardware';
 import { createReflections } from './reflections';
@@ -80,6 +81,9 @@ const helmet=document.querySelector<HTMLElement>('#helmet')!;
 // Shots follow the camera's center ray even during a head glance.
 const reticle=document.querySelector('.cross')!;
 helmet.append(reticle);
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let displayTime=0;
+function handReadings(){return wristRockets.blasters.map(b=>b.display);}
 const gloveLight=new Color4(0,0,0,0);
 function updateGloveDisplays(hazard:boolean){
   // Sample the visor once for both hands, including reduced-motion styles.
@@ -92,10 +96,11 @@ function updateGloveDisplays(hazard:boolean){
     gloveLight.fromHexString(light.getPropertyValue('--light').trim());
     gloveLight.a*=Number(light.opacity);
   }
-  optics.update(velocity.length(),angular.length(),power,gloveLight);
+  optics.update(velocity.length(),angular.length(),power,gloveLight,handReadings(),displayTime);
 }
 let impactFlash=0;
 let integrity=new SuitIntegrity();
+const supplies=new SuitSupplies();
 function suitImpact(target:object,closing:number){
   if(closing<hardImpactSpeed)return;
   impactFlash=.9;
@@ -557,13 +562,19 @@ function updateMotionReadout(){
   });
 }
 actionLabels.Tab='Suit reassurance';
-actionLabels.KeyF='Fire';
+actionLabels.KeyF='Left blaster';
+actionLabels.KeyJ='Right blaster';
 const grabKey=document.querySelector<HTMLElement>('.space-key')!;
 const pressTimes=new Map<string,number>();
 let latestAction='';
-window.addEventListener('keydown',event=>{if(!active||paused||!actionLabels[event.code])return;pressTimes.set(event.code,performance.now());latestAction=event.code;});
+window.addEventListener('keydown',event=>{if(!active||paused||event.repeat||!actionLabels[event.code])return;pressTimes.set(event.code,performance.now());latestAction=event.code;});
+function shiftThrust(){
+  // Let a short Shift + / chord finish before engaging the jets.
+  return ['ShiftLeft','ShiftRight'].some(code=>keys.has(code)&&performance.now()-(pressTimes.get(code)??0)>180);
+}
 function updateKeyboard(){
   const now=performance.now();
+  modeKey.classList.toggle('pressed',keys.has('Slash')||now-(pressTimes.get('Slash')??-Infinity)<140);
   const aliases:Record<string,string[]>={KeyZ:['ShiftLeft','ShiftRight'],Enter:['NumpadEnter']};
   keyTiles.forEach(tile=>{const code=tile.dataset.code!;tile.classList.toggle('pressed',[code,...(aliases[code]??[])].some(k=>keys.has(k)||now-(pressTimes.get(k)??-Infinity)<140)||(code==='MouseRight'&&mouseButtons.has(2))||(code==='MouseLeft'&&mouseButtons.has(0)));});
   const heldActions=Array.from(keys).filter(k=>actionLabels[k]);
@@ -603,6 +614,12 @@ const inspection=createInspection(engine,atlas,canvas,()=>{
   touchGlance=undefined;
   looking=false;
   diagnostics=false;
+},()=>{
+  if(!active)return;
+  integrity=new SuitIntegrity();
+  Object.assign(supplies,new SuitSupplies());
+  for(const blaster of wristRockets.blasters)blaster.recharge();
+  suitCommentary.setOxygen(100,100);
 });
 function setPaused(value:boolean){
   paused=value;
@@ -611,6 +628,7 @@ function setPaused(value:boolean){
 function startPractice(){
   clearPlanetDebris();
   integrity=new SuitIntegrity();
+  Object.assign(supplies,new SuitSupplies());
   gripHintUntil=0;
   active=true;
   setPaused(false);
@@ -627,12 +645,14 @@ function startPractice(){
   arrivalTime=0;impactFlash=0;
   arrivalLabel.hidden=true;crossingVeil.hidden=true;
 }
-document.querySelector<HTMLButtonElement>('#engage')!.onclick=()=>{
+const engage=document.querySelector<HTMLButtonElement>('#engage')!;
+function engageManualControl(){
   if(active||inspection.open||mobileControls.state.portrait)return;
   startPractice();
   canvas.focus({preventScroll:true});
   void mobileControls.enableTilt?.();
-};
+}
+engage.onclick=engageManualControl;
 button.onclick=()=>{
   if(!active)return;
   if(!paused){startPractice();return;}
@@ -640,8 +660,43 @@ button.onclick=()=>{
   setPaused(false);
   void mobileControls.enableTilt?.();
 };
-window.addEventListener('keydown',e=>{if(!active)return;if(['Space','Enter','NumpadEnter','ControlLeft','ControlRight','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'&&!e.repeat){setPaused(!paused);clear();}if(paused)return;if(e.code==='Tab')diagnostics=true;if(e.code==='Space'&&!e.repeat)grab();if((e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat){if(latched)releaseGrip();else{if(held<0)grab();if(held>=0){latched=true;message.textContent='Anchor latched. Enter detaches; Space can be released.';}}}keys.add(e.code);});
-window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Tab')diagnostics=false;if(e.code==='Space'&&held>=0&&!latched)releaseGrip();});
+function flightKey(e:KeyboardEvent){
+  // Embedded browsers can report a Space character without a physical key code.
+  return e.key===' '||e.key==='Spacebar'||e.key==='Space'||e.keyCode===32?'Space':e.code;
+}
+window.addEventListener('keydown',e=>{
+  const code=flightKey(e);
+  if(!active){
+    if(code!=='Space'||inspection.open||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+    if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input,textarea,select')))return;
+    // Space belongs to startup even when the Diagnostics button still has focus.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if(!e.repeat)engageManualControl();
+    return;
+  }
+  if(['Space','Enter','NumpadEnter','ControlLeft','ControlRight','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(code))e.preventDefault();
+  // A held wake-up press must not become a grab when the keyboard repeats.
+  if(code==='Space'&&e.repeat)return;
+  if(code==='Escape'&&!e.repeat){setPaused(!paused);clear();}
+  if(paused)return;
+  if(code==='Tab')diagnostics=true;
+  if(code==='Space')grab();
+  if((code==='Enter'||code==='NumpadEnter')&&!e.repeat){
+    if(latched)releaseGrip();
+    else{
+      if(held<0)grab();
+      if(held>=0){latched=true;message.textContent='Anchor latched. Enter detaches; Space can be released.';}
+    }
+  }
+  keys.add(code);
+},true);
+window.addEventListener('keyup',e=>{
+  const code=flightKey(e);
+  keys.delete(code);
+  if(code==='Tab')diagnostics=false;
+  if(code==='Space'&&held>=0&&!latched)releaseGrip();
+});
 function suspendFlight(){
   if(!active)return;
   clear();setPaused(true);
@@ -683,24 +738,31 @@ canvas.addEventListener('pointercancel',finishGlance);
 canvas.addEventListener('lostpointercapture',finishGlance);
 const modeKey=document.createElement('button');
 modeKey.id='tablet-mode';
-modeKey.textContent='M';
-modeKey.title='M · Glove cameras / speed and spin';
+modeKey.textContent='?';
+modeKey.title='Cycle glove displays · rear cameras, instruments, charge';
 modeKey.setAttribute('aria-label',modeKey.title);
-modeKey.setAttribute('aria-pressed','false');
+modeKey.setAttribute('aria-keyshortcuts','/ Shift+/');
 document.querySelector('.right-keys')!.append(modeKey);
 function switchTablet(index?:number){
-  optics.toggle(index);
-  const data=optics.screens.filter(s=>!s.live).length;
-  actionLabels.KeyM=data===2?'Speed / spin':data===0?'Rear cameras':'Split view';
-  pressTimes.set('KeyM',performance.now());latestAction='KeyM';
-  modeKey.setAttribute('aria-pressed',data===0?'false':data===2?'true':'mixed');
+  optics.toggle(index,handReadings());
+  const [left,right]=optics.screens;
+  const mode=left.mode===right.mode?left.mode:'Split view';
+  actionLabels.Slash=mode;
+  pressTimes.set('Slash',performance.now());
+  latestAction='Slash';
+  modeKey.dataset.view=mode;
 }
 modeKey.onclick=()=>switchTablet();
 window.addEventListener('keydown',event=>{
-  if(active&&event.code==='KeyM'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
-    event.preventDefault();
-    switchTablet();
+  if(!active||paused||inspection.open||event.ctrlKey||event.metaKey||event.altKey)return;
+  if(event.key!=='?'&&event.code!=='Slash')return;
+  event.preventDefault();
+  // A shifted question mark uses the same key as the optional upward thrust shortcut.
+  for(const code of ['ShiftLeft','ShiftRight']){
+    keys.delete(code);
+    pressTimes.delete(code);
   }
+  if(!event.repeat)switchTablet();
 });
 // Target the actual moving displays. Leave the rest of the canvas free for head glances.
 canvas.addEventListener('pointerdown',event=>{
@@ -718,7 +780,23 @@ const mobileControls=createMobileControls({
   anchor:()=>{if(!active||paused)return;if(latched)releaseGrip();else{if(held<0)grab();if(held>=0)latched=true;}},
   release:()=>{if(held>=0&&!latched)releaseGrip();}
 });
-if(mobileControls.state.mobile)document.querySelector('#mobile-controls')!.prepend(actionName);
+if(mobileControls.state.mobile){
+  // Touch layouts hide the entire keyboard, including the Space slot.
+  document.body.append(engage);
+  document.querySelector('#mobile-controls')!.prepend(actionName);
+}else{
+  const focusStartup = () => {
+    if (active || inspection.open || document.hidden) return;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && focused !== document.documentElement && focused !== engage) return;
+    // The document and its host can become visible at different times in a preview.
+    if (!document.hasFocus()) window.focus();
+    engage.focus({ preventScroll: true });
+  };
+  focusStartup();
+  window.addEventListener('pageshow', focusStartup);
+  document.addEventListener('visibilitychange', focusStartup);
+}
 const flightTutorial=createFlightTutorial(mobileControls.state.mobile,()=>{
   // Leave the linked launcher in place. Bring the lesson's loose rock
   // within reach only after a deliberate stop, off the central flight path.
@@ -731,7 +809,7 @@ const flightTutorial=createFlightTutorial(mobileControls.state.mobile,()=>{
 },startPractice);
 const suitCommentary=createSuitCommentary();
 const effects=createFlightEffects(scene,atlas,matchMedia('(prefers-reduced-motion: reduce)').matches);
-const wristRockets=addWristRockets(scene,camera,hands.map(h=>h.hand),planetSystem,effects,()=>active&&!paused,fragment=>{
+const wristRockets=addWristRockets(scene,camera,updateBody.emitters,planetSystem,effects,()=>active&&!paused&&!inspection.open&&supplies.oxygen>0,supplies,fragment=>{
   transit.add(fragment);addCargo(fragment);
 },direction=>{
   flightTutorial.recordShot();
@@ -789,9 +867,17 @@ function arrive(where:Region){
 }
 
 engine.runRenderLoop(()=>{
-inspection.render(!active||paused,active,wristRockets.charging,optics.screens,integrity.percent);
-if(inspection.open)return;
 const dt=Math.min(engine.getDeltaTime()/1000,.04);
+if(active&&!paused&&!document.hidden){
+  supplies.advance(dt,integrity.percent);
+  if(!reducedMotion.matches)displayTime=(displayTime+dt)%120;
+  for(const blaster of wristRockets.blasters)blaster.advance(dt);
+}
+if(active&&supplies.oxygen===0&&!inspection.open)inspection.enter();
+suitCommentary.setOxygen(integrity.percent,supplies.oxygen);
+const needsService=integrity.percent<100||supplies.battery<100||supplies.water<99.99;
+inspection.render(!active||paused||needsService,active,optics.screens,integrity.percent,supplies,wristRockets.blasters);
+if(inspection.open)return;
 let thrust=Vector3.Zero(),turn=Vector3.Zero();
 mobileControls.update();
 const mobile=mobileControls.state;
@@ -801,7 +887,7 @@ if(active&&!paused){
   if((keys.has('Space')||mobile.grab)&&held<0)grab();
   if(!looking){headX*=Math.exp(-dt*7);headY*=Math.exp(-dt*7);}
   if(!diagnostics&&!braking){
-    thrust=new Vector3(axis('KeyD','KeyA')+mobile.x,Number(keys.has('KeyZ')||keys.has('ShiftLeft')||keys.has('ShiftRight'))-Number(keys.has('KeyC'))+mobile.up-mobile.down,axis('KeyW','KeyX')+mobile.z);
+    thrust=new Vector3(axis('KeyD','KeyA')+mobile.x,Number(keys.has('KeyZ')||shiftThrust())-Number(keys.has('KeyC'))+mobile.up-mobile.down,axis('KeyW','KeyX')+mobile.z);
     if(thrust.length()>1)thrust.normalize();
     turn=new Vector3(axis('ArrowDown','ArrowUp'),axis('ArrowRight','ArrowLeft'),axis('KeyQ','KeyE')+mobile.roll);
   }
