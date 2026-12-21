@@ -1,6 +1,6 @@
 # YEET!
 
-Throw a virtual phone. Catch it on green, wait for gold to double your points, or watch the screen crack. After every catch, decide whether to bank the run or risk it for a higher multiplier.
+Throw a virtual phone. Catch on green or wait for gold to earn up to five times the points. After every catch, decide whether to bank the run or risk it for a higher multiplier.
 
 [Play YEET!](https://kr4k3n42.github.io/browser-game-lab/games/yeet/) · [Report a playtest](https://github.com/kr4k3n42/browser-game-lab/issues/new?template=yeet-playtest.yml) · [View feedback](https://github.com/kr4k3n42/browser-game-lab/issues?q=is%3Aissue%20%22YEET%21%22%20in%3Atitle)
 
@@ -10,12 +10,14 @@ Keep the actual phone still. Start in a standalone browser tab. Leave it open an
 
 | Controls | Throw | Catch | Continue |
 | --- | --- | --- | --- |
-| Webcam | Choose **Play with hands**. Hold an empty palm still until the cue turns green. Flick up within the camera frame. | Close your fist when the falling phone reaches the green brackets. | Reopen your palm and wait for **Ready**. Flick to risk the score, or close and hold a new fist to bank. |
-| Touch | Swipe one finger up on the screen. | Tap on green. | Choose **One more** or **Bank**. |
-| Keyboard | Hold Space to charge and release to throw. | Press Space again on green. | Space continues. B banks a catch. |
+| Webcam | Choose **Play with hands**. Hold an empty palm still until the cue turns green. Flick up within the camera frame. | Close your fist as the arrow crosses green or gold. | Reopen your palm and wait for **Ready**. Flick to risk the score, or close and hold a new fist to bank. |
+| Touch | Swipe one finger up on the screen. | Tap on green or gold. | Choose **Risk it** or **Bank**. |
+| Keyboard | Hold Space to charge and release to throw. Full power holds until release. | Press Space again when the arrow reaches green or gold. | Hold Space to charge the next throw. B banks a catch. |
 | Mouse | Press and hold the playfield, then release. | Click on green. | Use the result buttons. |
 
-A quick flick or stronger charge sends the phone higher. Every extra round raises the multiplier up to 10× and tightens the timing. Missing a catch clears the current run. Banked best scores stay in this browser. Use **Score card** after a bank or miss to save a picture of your result.
+A quick flick or stronger charge sends the phone higher. Each toss raises the multiplier up to 10× and tightens the timing. The bar shows exactly what this throw pays. Green secures the normal payout and resets the gold streak. Consecutive gold catches multiply the current toss by 2×, 3×, 4×, then 5×. A full-power green catch followed by two full-power gold catches earns 155 + 620 + 1,395 = 2,170 points.
+
+Missing a catch clears the unbanked run. Banked best scores stay in this browser. Use **Score card** after a bank or miss to save a picture of your result.
 
 Camera mode needs HTTPS or localhost and browser permission. The tracker runs on your device. The game does not upload video or put it on the score card. The × on the camera preview stops the camera and switches to manual controls.
 
@@ -58,6 +60,8 @@ Start from an up-to-date `main` branch. Create a short branch for one change, su
 
 ## Design decision
 
-The player should hesitate before risking a good score. The phone is always virtual. The player's empty hand supplies the movement and a late catch earns the bonus. A second open palm after a catch prevents the original fist from banking by accident.
+The player should hesitate before risking a good score. The first full-power keyboard toss offers 840 ms of green, then 420 ms of gold. The arrow, bracket color, chimes and score use the same clock. A press up to 150 ms early queues a green catch. An earlier press lets the player try again. This gives new players room to learn, while the decision to wait for gold puts the whole run at risk.
+
+The phone is always virtual. The player's empty hand supplies the movement. A second open palm after a catch prevents the original fist from banking by accident.
 
 The two skyline backgrounds were generated with AI for this game. See the [tracker notices](tracking/NOTICE.txt), [Apache license](tracking/Apache-2.0.txt), [Jersey 10 license](fonts/jersey.txt) and [Space Grotesk license](fonts/space.txt).

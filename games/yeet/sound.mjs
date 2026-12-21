@@ -43,7 +43,7 @@ export class Sound {
         }
       }
       if (this.muted || name === 'stop' || !this.air) return;
-      const flight = ['throw', 'apex', 'fall', 'now'].includes(name);
+      const flight = ['throw', 'apex', 'fall', 'now', 'gold'].includes(name);
       const span = Math.min(10, Math.max(0.12, Number(value) || 1));
       function sweep(param, a, b, from, to) {
         param.setValueAtTime(from, a);
@@ -106,6 +106,9 @@ export class Sound {
         case 'now':
           voice('square', 0, 0.14, 784, 784, 0.053, 0.004, 0.36);
           voice('triangle', 0.025, 0.14, 1175, 1175, 0.088);
+          break;
+        case 'gold':
+          chime([1175, 1568], 0.045);
           break;
         case 'catch':
         case 'perfect':

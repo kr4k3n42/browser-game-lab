@@ -119,11 +119,11 @@ function bird(c,x,y,z,p){
  }
  c.fillStyle='#fffdf4';c.fillRect(-3,-1,6,1);c.fillRect(3,-2,2,1);c.restore();
 }
-function target(c,x,y,h,hot,late,shrink){
+function target(c,x,y,h,hot,late){
  const w=Math.min(innerWidth*.77,h*2.35),z=h*.44;
  c.save();c.translate(x,y);
  const col=late?'#ffdf30':hot?'#65ff9b':'#f6fffe';
- c.fillStyle=hot?'#62fb95a1':'#132f634a';c.fillRect(-w/2,-z/2,w,z);
+ c.fillStyle=late?'#ffdf3080':hot?'#62fb95a1':'#132f634a';c.fillRect(-w/2,-z/2,w,z);
  for(const m of [-1,1]){
   c.save();c.scale(m,1);
   for(const dy of [-1,1]){
@@ -136,10 +136,6 @@ function target(c,x,y,h,hot,late,shrink){
    c.fillStyle=hot?navy:'#fff';c.fillRect(-w*.45+w*.065*i,-2,w*.038,4);
   }
   c.restore();
- }
- if(shrink!==undefined){
-  c.fillStyle=navy;c.fillRect(-w*.48,z/2+10,w*.96,11);
-  c.fillStyle=col;c.fillRect(-w*.48+3,z/2+13,(w*.96-6)*shrink,5);
  }
  c.restore();
 }
@@ -181,16 +177,12 @@ export class Stage{
      phone(c,x,y+(lowMotion?0:Math.sin(t*3)*5)+(s.power||0)*18,handset*.88,Math.sin(t*2)*.049);
    } else if(s.state==='flight'||s.state==='impact'){
      const h=handset*(.83-.29*Math.max(0,s.alt));
-     const apex=H*(portrait?.302:.258),ground=H*.598,margin=handset*.22;
-     let y=ground-(ground-apex)*s.alt;
-     // Ease the last few feet into slow motion. The phone's center enters and
-     // exits the green brackets at the exact limits of the scoring interval.
-     if(s.state==='flight'&&s.progress>.5){
-       const fall=Math.min(1,(s.progress-.5)/(.5-s.zone/s.seconds));
-       y=s.hot?ground+margin*s.delta/s.zone:apex+(ground-margin-apex)*fall*fall;
-     }
+     const apex=H*(portrait?.302:.258),ground=H*.598;
+     const y=ground-(ground-apex)*s.alt;
      const arc=Math.sin(s.progress*tau)*(portrait?.046:.06)*Math.min(W,H);
-     if(s.state==='flight')target(c,x,H*.598,handset,s.hot,s.late,s.hot?s.remaining:undefined);
+     // Brackets appear only while the rail accepts a catch. An approaching
+     // phone can no longer appear to cross a target before scoring opens.
+     if(s.state==='flight'&&s.hot)target(c,x+arc,y,handset,true,s.late);
      if(!lowMotion && s.alt>.12){
       for(let i=0;i<26;i++){
        const sx=((i*137+30)%997)/997*W;
