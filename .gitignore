@@ -3,3 +3,5 @@ dist/
 .vite/
 *.local
 *.log
+
+/outputs/Yeet.html
