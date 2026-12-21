@@ -1,3 +1,4 @@
+import { armPose, wristRotation } from './pose.ts';
 import { FreeCamera, Matrix, MeshBuilder, Quaternion, RenderTargetTexture, ShaderMaterial,
   Texture, TransformNode, Vector3, type Color4, type RawTexture, type Scene } from '@babylonjs/core';
 import { makeHelmet } from './helmet.ts';
@@ -98,7 +99,9 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
     camera.freezeProjectionMatrix(Matrix.PerspectiveFovLH(1.86,1,.035,3000));
     // Each lens looks aft and a little outboard. The image follows the
     // glove's actual rotation, with overlap down the center of the suit.
-    const lens=Quaternion.RotationYawPitchRoll(Math.PI-tablet.side*.55,-.092,0);
+    const rest=armPose(tablet.side,false,0,1,0);
+    const mount=wristRotation(rest.lower.normalize(),rest.roll).conjugate();
+    const lens=mount.multiply(Quaternion.RotationYawPitchRoll(Math.PI-tablet.side*.55,-.092,0));
     target.renderListPredicate=m=>!m.isDescendantOf(suit)&&m.name!=='liquid mirror';
     return {
       hand,tablet,camera,target,lens,
@@ -139,7 +142,7 @@ export function createReflections(scene:Scene,eyes:FreeCamera,suit:TransformNode
       const showTool=mode==='Charge'||(tool?.preview&&s.dismissedAt!==tool.remaining);
       const world=tablet.screen.computeWorldMatrix(true);
       world.getTranslationToRef(camera.position);
-      camera.rotationQuaternion=suit.rotationQuaternion!.multiply(Quaternion.FromEulerVector(hand.rotation)).multiply(s.lens);
+      camera.rotationQuaternion=suit.rotationQuaternion!.multiply(hand.rotationQuaternion!).multiply(s.lens);
       const cameraOn=mode==='Rear cameras'&&!showTool&&power>0;
       tablet.display(cameraOn?target:null,tablet.side<0?speed:spin*180/Math.PI,
         power,rimLight,showTool?tool:undefined,seconds);

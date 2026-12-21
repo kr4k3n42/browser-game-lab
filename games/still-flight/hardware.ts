@@ -1,66 +1,16 @@
 import { rimRadius, rimTube, deckHeight, deckTop, deckWidth, deckLength, pitch } from './collision.ts';
 import { Color3, Mesh, MeshBuilder, RawTexture, Scene, ShaderMaterial, TransformNode, Vector3, VertexData } from '@babylonjs/core';
 
-const vertex=`
-precision highp float;
-attribute vec3 position, normal;
-attribute vec4 color;
-uniform mat4 worldViewProjection,world;
-varying vec4 paint;
-varying vec3 p,n,v;
-uniform vec3 cameraPosition;
-void main(){
-  p = position;
-  v = cameraPosition-(world*vec4(position,1.)).xyz;
-  // Inverse transpose for the animated sleeves and tapered shells.
-  mat3 w=mat3(world);
-  n = normal.x*cross(w[1],w[2])+normal.y*cross(w[2],w[0])+normal.z*cross(w[0],w[1]);
-  paint = color;
-  gl_Position = worldViewProjection*vec4(position,1.);
-}`;
-
-const fragment=`
-precision highp float;
-varying vec4 paint;
-varying vec3 p,n,v;
-uniform sampler2D atlas;
-uniform vec3 sun;
-void main(){
-  vec3 N=normalize(n), V=normalize(v);
-  float facing=clamp(dot(N,V),0.,1.);
-  float incidence=dot(N,sun);
-  float key=.35*smoothstep(-.115,.015,incidence)+.65*max(0.,incidence);
-  float sky=N.y*.5+.5;
-  float spec=pow(max(dot(normalize(V+sun),N),0.),26.);
-  vec2 st=p.xz+vec2(.63,.86)*p.y;
-  vec4 grain=texture2D(atlas,st*4.6);
-  vec4 scuff=texture2D(atlas,vec2(st.x*2.5,(st.y+.29*st.x)*16.));
-  float wear=smoothstep(.68,.78,grain.b)*smoothstep(.54,.72,scuff.r);
-  float chips=smoothstep(.748,.86,grain.r)*smoothstep(.59,.71,scuff.g);
-  float weave=sin((st.x+st.y)*1160.)*sin((st.x-st.y)*670.);
-  float fiber=step(.9,paint.a);
-  vec3 base=paint.rgb*(1.+.067*(grain.a-.5)+.13*(grain.r-.5)+fiber*.14*weave);
-  base=mix(base,vec3(.22,.172,.154),.29*wear+.54*chips);
-  vec3 fill=mix(vec3(.53,.522,.544),vec3(.71,.73,.798),sky);
-  vec3 lit=base*(fill+vec3(.405,.364,.319)*key);
-  lit+=vec3(.148,.125,.108)*spec*paint.a;
-  lit+=vec3(.12,.149,.185)*smoothstep(.44,.91,1.-facing)*(.18+sky);
-  // A fine ink edge like the character plate. Keep bright fixtures independent.
-  lit=mix(vec3(.061,.062,.08),lit,smoothstep(.025,.197,facing));
-  gl_FragColor=vec4(mix(lit,paint.rgb,step(1.5,paint.a)),1.);
-}`;
+import { coating } from './paint.ts';
 
 export function createFinish(scene:Scene,atlas:RawTexture,sun:Vector3){
-  const m = new ShaderMaterial('EVA coatings',scene,{vertexSource:vertex,fragmentSource:fragment},{
-    attributes:['position','normal','color'],uniforms:['worldViewProjection','world','cameraPosition','sun'],samplers:['atlas']
-  });
-  return m.setVector3('sun',sun).setTexture('atlas',atlas);
+  return coating(scene,atlas,sun,'suit');
 }
 
 // An inverted hull traces the silhouette and overlapping panels without a
 // full-screen edge filter. Share geometry with the shell, including its pose.
 export function inkSuit(scene:Scene,suit:TransformNode){
-  const ink=new ShaderMaterial('panel outlines',scene,{
+  const ink=scene.getMaterialByName('panel outlines')??new ShaderMaterial('panel outlines',scene,{
     vertexSource:`
       precision highp float;
       attribute vec3 position,normal;

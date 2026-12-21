@@ -1,3 +1,4 @@
+import { brushGLSL, oceanGLSL, daylightGLSL } from './illustration.ts';
 import { Color3, Constants, Mesh, MeshBuilder, RawTexture, Scene, ShaderMaterial, Vector3 } from '@babylonjs/core';
 import { noiseGLSL } from './surface.ts';
 
@@ -19,7 +20,7 @@ uniform vec3 sun, cameraPosition, center, deep, middle, bright, air;
 uniform float radius;
 varying vec3 local, worldPoint, axis;
 ${noiseGLSL}
-float sat(float x){return clamp(x,0.,1.);}
+${brushGLSL}
 float rings(float r) {
   float thin = texture2D(atlas,vec2(r*1.3,.43)).g;
   float stria = .51 + .18*sin(119.*r) + .055*sin(231.*r);
@@ -30,31 +31,24 @@ float rings(float r) {
 `;
 
 const surface = common + `
+${daylightGLSL}
+#ifdef OCEAN
+${oceanGLSL}
+#endif
 void main(){
   vec3 n = normalize(worldPoint-center), v = normalize(cameraPosition-worldPoint);
   float light = dot(n,sun), facing = sat(dot(n,v));
   vec3 p = normalize(local);
+  vec3 color;
+  #ifdef OCEAN
+    color=weather(p);
+  #else
   vec3 warp = field(p*.52);
   vec3 q = p + .087*warp;
   vec3 f = field(q*1.16);
   vec3 fine = field(q*5. + .12*f);
   #ifdef DETAIL
     fine += .43*field(q*18.+fine*.2) + .17*field(q*59.);
-  #endif
-  vec3 color;
-  #ifdef OCEAN
-    float land = .73*warp.r + .48*f.b + .2*fine.r;
-    float ice = smoothstep(.82,.91,abs(p.y)+.09*fine.g+.09*f.r);
-    vec3 sea = mix(deep, middle, smoothstep(-.02,.14,land));
-    vec3 coast = mix(vec3(.16,.28,.24),vec3(.48,.46,.32),sat(.56+warp.g+fine.g));
-    color = mix(sea,coast,smoothstep(.129,.15,land));
-    color = mix(color,bright,ice);
-    // Wind shears a separate cloud field into ribbons over the ocean.
-    vec3 wind = p + .23*warp.bgr + .065*f.grb;
-    wind.xz += vec2(.13,-.09)*sin(7.*p.y+warp.y);
-    float cloud = field(wind*.91).g+.36*field(wind*3.8).b+.15*fine.b;
-    float veil = smoothstep(.056,.32,cloud);
-    color = mix(color,bright,veil*.85);
   #endif
   #ifdef BANDS
     float swirl = f.g*.018 + warp.g*.045 + .008*fine.r;
@@ -63,13 +57,13 @@ void main(){
     float latitude = p.y + swirl + eye.x*storm*.68;
     float strata = .42*sin(latitude*39.)+.21*sin(latitude*94.)+.095*sin(latitude*296.);
     float t = sat(.47 + .46*strata + .4*warp.r + .18*fine.r + .17*sin(latitude*17.));
-    color = mix(mix(deep,middle,smoothstep(.04,.55,t)),bright,smoothstep(.51,.96,t));
+    color = mix(mix(deep,middle,mix(t,stroke(t,.32),.68)),bright,stroke(t,.729));
     color = mix(color,vec3(.75,.37,.23),storm*(.73+.22*sin(length(eye)*128.)));
   #endif
   #ifdef ICE
     float cracks = 1.-smoothstep(0.,.017,abs(f.r+.12*fine.r+.47*warp.g));
     color = mix(deep,middle,sat(.76+f.g+warp.r-.45*cracks));
-    color = mix(color,bright,smoothstep(.16,.76,abs(p.y)+fine.r*.38+f.r*.36));
+    color = mix(color,bright,stroke(abs(p.y)+fine.r*.38+f.r*.36,.54));
   #endif
   #ifdef CRATER
     color = mix(deep,middle,sat(.57+warp.r+f.r+.58*fine.g));
@@ -80,19 +74,19 @@ void main(){
       float r = length(p-dir)/(.12+.084*cos(i*1.57)) + .064*fine.g;
       relief += .41*exp(-85.*(r-1.)*(r-1.))-.36*(1.-smoothstep(.58,1.,r));
     }
-    color = mix(color,bright,sat(.17+f.g+fine.b*.45))*(1.+relief);
+    color = mix(color,bright,(.16+.57*stroke(f.g+fine.b*.45,.185)))*(1.+relief);
   #endif
-  float sunlight = pow(sat((light+.075)/1.075),.63);
+  #endif
+  // The shadow belongs to the ring plane, even when lit from below.
   #ifdef RINGED
-    float planeDistance = -dot(n,axis)/max(.001,dot(axis,sun));
-    if(planeDistance>0.) sunlight *= 1.-.62*rings(length(n+sun*planeDistance));
+    float angle=dot(axis,sun);
+    if(abs(angle)>.001){
+      float planeDistance=-dot(n,axis)/angle;
+      if(planeDistance>0.)color*=1.-.62*rings(length(n+sun*planeDistance));
+    }
   #endif
-  float rim = pow(1.-facing, 3.);
-  float dusk = smoothstep(-.36,.55,light);
-  vec3 shade = vec3(.009,.015,.036) + color * (vec3(.052,.076,.123) + vec3(1.09,1.035,.98)*sunlight);
-  shade += air*(.04+.96*dusk)*(.44*rim+.22*pow(1.-facing,12.)+.065);
-  shade = min(shade,vec3(.78))+.22*(1.-exp(-max(shade-.78,vec3(0.))*4.5));
-  gl_FragColor = vec4(shade,1.);
+  float edge=.22*facing*facing;
+  gl_FragColor=vec4(daylight(color,light,edge,air,field(p*6.).g),1.);
 }`;
 
 const atmosphere = common + `

@@ -1,6 +1,8 @@
 import type { SuitSupplies, PhotonBlaster } from './supplies.ts';
+import { leakRate } from './supplies.ts';
+import { lifeReading } from './salvagePanel.ts';
 import { Scene, FreeCamera, Matrix, Vector2, Vector3, TransformNode, MeshBuilder, ShaderMaterial, type Engine, type RawTexture } from '@babylonjs/core';
-import { createFinish, inkSuit } from './hardware.ts';
+import { createFinish, inkSuit, Part, graphite, red, ivory } from './hardware.ts';
 import { createGlove } from './gloves.ts';
 import { createAstronautBody } from './body.ts';
 import { makeHelmet } from './helmet.ts';
@@ -13,7 +15,7 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
   camera.inputs.clear();
   camera.minZ=.08;
   camera.fov=.38;
-  const sun=new Vector3(-.51,.82,.48).normalize();
+  const sun=new Vector3(.54,.438,1).normalize();
   const finish=createFinish(scene,atlas,sun);
   const suit=new TransformNode('display suit',scene);
   const gloves=[-1,1].map(side=>createGlove(scene,suit,finish,side));
@@ -22,6 +24,14 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
   body();
   makeHelmet(scene,suit,finish,atlas,sun);
   inkSuit(scene,suit);
+  const repair=new Part(scene,finish);
+  repair.panel([.12,.063,.012],[0,-.56,.17],graphite,.008);
+  repair.panel([.089,.04,.006],[0,-.56,.18],ivory,.005);
+  repair.panel([.052,.008,.004],[0,-.56,.185],red);
+  const patch=repair.join(suit,'pressure seam patch');
+  const damage=new Part(scene,finish);
+  for(const side of [-1,1])damage.panel([.055,.017,.01],[side*.024,-.56,.174],red).rotation.z=side*.50;
+  const tear=damage.join(suit,'split pressure seam');
   // A quiet, fixed backdrop keeps the scan readable as the suit turns.
   const sheet=MeshBuilder.CreatePlane('diagnostic grid',{size:2},scene);
   sheet.alwaysSelectAsActiveMesh=true;
@@ -65,7 +75,9 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
     launchers:wrists,gloves:screens,
     seal:[new Vector3(0,-.56,.155)]
   };
-  function render(angle:number,detail:boolean,online=false){
+  function render(angle:number,detail:boolean,online=false,repaired=false,leaking=false){
+    patch.setEnabled(repaired);
+    tear.setEnabled(leaking);
     for(const glove of gloves)glove.tablet.display(null,0,online?1:0);
     const aspect=engine.getAspectRatio(camera);
     const short=engine.getRenderHeight()<570;
@@ -84,7 +96,7 @@ export function createInspectionScene(engine:Engine,atlas:RawTexture){
   return {scene,render,project};
 }
 
-export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanvasElement,onEnter:()=>void,onService:()=>void){
+export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanvasElement,onEnter:()=>void,onService:(action:'patch'|'charge'|'oxygen'|'battery')=>void){
   const trigger=document.querySelector<HTMLButtonElement>('#inspect')!;
   const panel=document.querySelector<HTMLElement>('#inspection')!;
   const close=panel.querySelector<HTMLButtonElement>('[data-close]')!;
@@ -92,12 +104,19 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   const presets=Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-angle]'));
   const links=panel.querySelector<SVGSVGElement>('.diag-leads')!;
   const bearing=panel.querySelector<HTMLElement>('.diag-bearing')!;
+  const blood=panel.querySelector<HTMLElement>('[data-blood]')!;
   const oxygen=panel.querySelector<HTMLElement>('[data-oxygen]')!;
   const battery=panel.querySelector<HTMLElement>('[data-battery]')!;
   const water=panel.querySelector<HTMLElement>('[data-water]')!;
   const service=panel.querySelector<HTMLButtonElement>('[data-service]')!;
   const feedback=panel.querySelector<HTMLElement>('.service-feedback')!;
-  service.onclick=()=>{onService();feedback.textContent='Service complete';};
+  const chargeButton=panel.querySelector<HTMLButtonElement>('[data-charge]')!;
+  const spareAir=panel.querySelector<HTMLButtonElement>('[data-spare-air]')!;
+  const spareCell=panel.querySelector<HTMLButtonElement>('[data-spare-cell]')!;
+  spareAir.onclick=()=>onService('oxygen');
+  spareCell.onclick=()=>onService('battery');
+  service.onclick=()=>onService('patch');
+  chargeButton.onclick=()=>onService('charge');
   const health=panel.querySelector<HTMLElement>('.diag-health')!;
   type Model=ReturnType<typeof createInspectionScene>;
   type Part=Parameters<Model['project']>[0];
@@ -157,7 +176,7 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
     event.stopImmediatePropagation();
     if(shortcut||event.code==='Escape'){
       event.preventDefault();
-      if(!event.repeat)toggle();
+      if(!event.repeat&&!(panel.hidden&&document.body.classList.contains('reserve-exhausted')))toggle();
     }
     if(event.code==='ArrowLeft'||event.code==='ArrowRight'){
       event.preventDefault();
@@ -178,20 +197,36 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   canvas.addEventListener('lostpointercapture',()=>{lastX=undefined;});
 
   let previous='';
-  function annotate(online:boolean,screens:{mode:string}[],integrity:number,supplies:SuitSupplies,blasters:PhotonBlaster[]){
+  function annotate(cracked:boolean,online:boolean,screens:{mode:string}[],integrity:number,supplies:SuitSupplies,blasters:PhotonBlaster[]){
     const width=panel.clientWidth,height=panel.clientHeight;
     const mode=screens[0].mode===screens[1].mode?screens[0].mode:'Split view';
     const charge='L '+blasters[0].reading+' · R '+blasters[1].reading;
-    const air=supplies.oxygenDisplay,power=Math.ceil(supplies.battery)+'%',fluid=Math.ceil(supplies.water)+'%';
-    const key=[width,height,angle,detail,online,charge,mode,focus,integrity,air,power,fluid].join('/');
+    const air=lifeReading(supplies,leakRate(integrity)),power=Math.floor(supplies.battery)+'%',fluid=Math.ceil(supplies.water)+'%';
+    const readingBlood=Math.ceil(supplies.bloodOxygen)+'%';
+    const ice=supplies.frost>.04;
+    const damage=cracked?'Cracked':integrity<=50?'Weakened':'';
+    const glass=[damage,ice?'Frost':''].filter(Boolean).join(' · ')||'100% · Clear';
+    const key=[readingBlood,glass,width,height,angle,detail,online,charge,mode,focus,integrity,air,power,fluid,supplies.patches,supplies.repairs,supplies.spare.oxygen,supplies.spare.battery].join('/');
     if(previous===key)return;
     previous=key;
+    blood.textContent=readingBlood;
+    blood.classList.toggle('low',supplies.bloodOxygen<99.99);
     oxygen.textContent=air;battery.textContent=power;water.textContent=fluid;
-    service.disabled=!online;
-    if(supplies.oxygen===0)feedback.textContent='Oxygen depleted · service required';
+    service.disabled=!online||integrity===100||supplies.patches===0;
+    service.textContent='Apply patch · '+supplies.patches;
+    chargeButton.disabled=!online||supplies.battery<2||blasters.every(b=>b.shots>=6);
+    spareAir.hidden=supplies.spare.oxygen<=0;
+    spareCell.hidden=supplies.spare.battery<=0;
+    spareAir.disabled=!online||supplies.oxygen>=100;
+    spareCell.disabled=!online||supplies.battery>=100;
+    spareAir.textContent='Use spare air · '+Math.ceil(supplies.spare.oxygen)+'%';
+    spareCell.textContent='Use spare cell · '+Math.ceil(supplies.spare.battery)+'%';
+    feedback.textContent=integrity<100&&!supplies.patches?'Find a patch cassette in the wreckage.':supplies.repairs?'Field patch installed':'';
     const severity=integrity===100?'nominal':integrity>25?'damaged':'critical';
     panel.dataset.integrity=severity;
-    health.textContent=supplies.oxygen===0?'Emergency reserve active':integrity===100?'Systems nominal':integrity===0?'Seal breached':
+    panel.dataset.visor=cracked?'cracked':damage||ice?'affected':'clear';
+    panel.dataset.air=supplies.airAlarm;
+    health.textContent=supplies.oxygen===0?'Emergency reserve active':supplies.oxygen<=10?'Oxygen critical':supplies.oxygen<=25?'Oxygen low':integrity===100?'Systems nominal':integrity===0?'Seal breached':
       severity==='critical'?'Integrity critical':'Suit damaged';
     const degrees=(Math.round(angle*180/Math.PI)%360+360)%360;
     bearing.textContent=String(degrees).padStart(3,'0')+'°';
@@ -200,7 +235,8 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
       const {part,button,value,helmet}=item;
       button.hidden=detail&&!helmet;
       button.setAttribute('aria-pressed',String(part===focus));
-      const reading=part==='seal'?integrity+'% · '+(integrity===100?'No leaks':integrity===0?'Breach':integrity<=25?'Critical leak':'Leaking'):
+      const reading=part==='seal'?integrity+'% · '+(integrity===100?(supplies.repairs?'Patched':'No leaks'):integrity===0?'Breach':integrity<=25?'Critical leak':'Leaking'):
+        part==='visor'?glass:
         part==='launchers'?charge:
         part==='gloves'?(online?mode:'Standby'):null;
       if(reading&&value.textContent!==reading)value.textContent=reading;
@@ -229,8 +265,9 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
   }
   return {
     enter(){if(panel.hidden)toggle();},
+    close(){if(!panel.hidden)toggle();},
     get open(){return !panel.hidden;},
-    render(showButton:boolean,online:boolean,screens:{mode:string}[],integrity:number,supplies:SuitSupplies,blasters:PhotonBlaster[]){
+    render(showButton:boolean,online:boolean,screens:{mode:string}[],integrity:number,supplies:SuitSupplies,blasters:PhotonBlaster[],cracked:boolean){
       if(trigger.hidden===showButton)trigger.hidden=!showButton;
       if(showButton)trigger.dataset.damaged=String(integrity<100);
       if(panel.hidden)return;
@@ -239,8 +276,8 @@ export function createInspection(engine:Engine,atlas:RawTexture,canvas:HTMLCanva
         if(reduced.matches||Math.abs(delta)<.002){angle=goal;goal=undefined;}
         else angle+=delta*(1-Math.exp(-engine.getDeltaTime()*.013));
       }
-      display!.render(angle,detail,online);
-      annotate(online,screens,integrity,supplies,blasters);
+      display!.render(angle,detail,online,supplies.repairs>0,integrity<100);
+      annotate(cracked,online,screens,integrity,supplies,blasters);
     }
   };
 }

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {Vector3 as V,Quaternion as Q} from '@babylonjs/core';
 import {RingField,cruise,thrustStep,gains} from './rings.ts';
+import {GravitationalTether,pickTether,acquisitionRange,breakRange} from './tether.ts';
 import {Transit,entrance,attraction,gravityRisk} from './passage.ts';
 import {pitch,aperture,launchPositions,pilotStart,rimRadius,deckTop,surfaceGap,gripReach,SuitIntegrity} from './collision.ts';
 
@@ -45,8 +46,75 @@ const near=(v,w)=>assert.ok(Math.abs(v-w)<.0001,v+' vs '+w);
   suit.hit(rock,86);
   assert.equal(suit.percent,0);
   assert.equal(new SuitIntegrity().percent,100);
+  assert.equal(suit.cracked,false); // Dropping below half is only the first blow.
+  suit.hit({},2);
+  assert.equal(suit.cracked,true);
+}
+{
+  const suit=new SuitIntegrity(),hull={};
+  suit.hit(hull,18);
+  assert.equal(suit.percent,50);
+  suit.advance(.02);
+  suit.hit(hull,18);
+  suit.hit({},1.99);
+  assert.equal(suit.cracked,false);
+  suit.advance(.31);
+  suit.hit(hull,2);
+  assert.equal(suit.cracked,true);
+  assert.equal(new SuitIntegrity().cracked,false);
 }
 const momentum=bodies=>bodies.reduce((v,c)=>v.add(c.velocity.scale(c.mass)),V.Zero());
+{
+  const {bodies,field}=setup();
+  field.startLinked();
+  const pilot={position:new V(rimRadius,0,-19),velocity:V.Zero(),angular:V.Zero(),body:Q.Identity()};
+  const ray=origin=>pickTether(origin,V.Forward(),bodies,on);
+  assert.equal(ray(new V(0,0,-12)),undefined,'The open bore cannot catch the beam');
+  assert.equal(ray(new V(rimRadius,0,-acquisitionRange-1)),undefined);
+  const events=[],link=new GravitationalTether(bodies,field,100,event=>events.push(event));
+  const step=()=>{
+    link.step(1/60,pilot,false,false);
+    pilot.position.addInPlace(pilot.velocity.scale(1/60));
+    for(const c of bodies)c.root.position.addInPlace(c.velocity.scale(1/60));
+  };
+  link.press(ray(pilot.position));
+  link.release();
+  assert.equal(link.index,0);
+  link.press();
+  for(let i=0;i<80;i++)step();
+  link.release();
+  const coast=pilot.velocity.z;
+  assert.ok(coast>0&&bodies.every(c=>c.velocity.z<0));
+  step();
+  near(coast,pilot.velocity.z);
+  near(momentum(bodies).z+100*coast,0);
+  link.press();
+  for(let i=0;i<720;i++)step();
+  link.release();
+  near(link.point(pilot.position).distance,2);
+  near(pilot.velocity.z-bodies[0].velocity.z,0);
+  link.press();link.release();
+  assert.equal(link.connected,false);
+  link.press(ray(pilot.position));
+  pilot.position.z-=breakRange;
+  step();
+  assert.equal(link.connected,false);
+  assert.equal(events.at(-1),'lost');
+}
+{
+  const {bodies,field}=setup();
+  const pilot={position:new V(rimRadius,0,-9),velocity:V.Zero(),angular:V.Zero(),body:Q.Identity()};
+  const link=new GravitationalTether(bodies,field,100,()=>{});
+  link.press(pickTether(pilot.position,V.Forward(),bodies,on));
+  bodies[0].orientation=Q.RotationAxis(V.Forward(),Math.PI/2);
+  near(link.point(pilot.position).point.y,rimRadius);
+  bodies[0].spin.z=.05;
+  link.step(1/60,pilot,false,false);
+  assert.ok(pilot.angular.z>0&&pilot.angular.z<.05,'Spin synchronizes gradually');
+  bodies[0].spin.z=1;
+  link.step(1/60,pilot,false,false);
+  assert.equal(link.connected,false);
+}
 {
   const {bodies,field,tick}=setup();
   bodies[2].root.position.x=5;
@@ -168,4 +236,4 @@ for(const hz of [25,60,144]){
   }
   assert.deepEqual(field.linked,[0,1,2]);
 }
-console.log('Ring fields: docking, momentum, release, two-way boosts, clearance and cruise checks passed.');
+console.log('Tether, docking, momentum, release, two-way boosts, clearance and cruise checks passed.');

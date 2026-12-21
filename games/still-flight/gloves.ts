@@ -9,8 +9,7 @@ export function createGlove(scene:Scene,suit:TransformNode,finish:ShaderMaterial
   const palm=new TransformNode('glove',scene);
   palm.parent=hand;
   palm.scaling.setAll(.83);
-  palm.position.set(-side*.006,.019,.028);
-  palm.rotation.set(-.27,-side*.27,side*.36);
+  palm.position.set(0,0,.028);
   const skin=new Part(scene,finish);
   skin.panel([.166,.097,.196],[0,0,.004],navy,.044);
   skin.panel([.151,.065,.165],[0,.022,.017],rubber,.03);
@@ -86,8 +85,6 @@ export function createGlove(scene:Scene,suit:TransformNode,finish:ShaderMaterial
     const blend=1-Math.exp(-dt*22);
     curl+=((braking||held?1:0)-curl)*blend;
     pinch+=((engaged?1:0)-pinch)*blend;
-    hand.position.set(side*.36+(left?thrust.x*.08:0),-.3+(left?thrust.y*.08:0),.65+(left?thrust.z*.08:0));
-    hand.rotation.set(left?0:turn.x*.3,left?0:turn.y*.3,left?0:turn.z*.3);
     active.setEnabled(engaged||braking);
     fingers.forEach((joints,i)=>{
       const flex=Math.max(curl,i===0?pinch*.72:0);

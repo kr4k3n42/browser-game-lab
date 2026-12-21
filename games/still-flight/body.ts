@@ -1,3 +1,4 @@
+import { armPose, wristRotation } from './pose.ts';
 import { Scene, TransformNode, Vector3, Quaternion, type ShaderMaterial } from '@babylonjs/core';
 import type { createGlove } from './gloves.ts';
 import { Part, alloy, beacon, ceramic, graphite, ivory, navy, red, rubber, seam } from './hardware.ts';
@@ -236,7 +237,7 @@ export function createAstronautBody(scene:Scene,suit:TransformNode,finish:Shader
   const plate=armor.join(torso,'release and orientation marks');
   plate.position.set(0,-.385,.139);
   plate.rotation.x=-.083;
-  const arms=gloves.map(({hand,palm,indicator},i)=>{
+  const arms=gloves.map(({hand,indicator},i)=>{
     const side=i===0?-1:1;
     const shoulder=new Vector3(side*.233,-.319,0);
     const {upper,fore}=makeSleeves(scene,suit,finish,side);
@@ -245,33 +246,34 @@ export function createAstronautBody(scene:Scene,suit:TransformNode,finish:Shader
     emitter.position.set(0,-.311,-.102);
     indicator.parent=fore;
     indicator.position.set(0,switchY,.118);
-    if(inspection){
-      // Glove +Z follows the forearm. Roll around this axis for a relaxed
-      // thumb-up pose without bending the wrist to aim the flight displays.
-      const elbow=new Vector3(side*.39,-.59,.147);
-      const wrist=new Vector3(side*.314,-.50+.025*side,.436);
+    // Glove +Z and sleeve -Y share one axis through the wrist seal.
+    // Apply pronation to the entire forearm so its switch stays in line
+    // with the display on the back of the hand.
+    function alignWrist(elbow:Vector3,wrist:Vector3,roll:number,scale:number){
       const axis=wrist.subtract(elbow).normalize();
-      const align=Quaternion.FromUnitVectorsToRef(Vector3.Forward(),axis,Quaternion.Identity());
-      const grip=align.multiply(Quaternion.RotationAxis(Vector3.Forward(),-side*.46));
-      hand.scaling.setAll(.78);
+      const grip=wristRotation(axis,roll);
+      hand.scaling.setAll(scale);
       hand.rotationQuaternion=grip;
       hand.position.copyFrom(wrist).addInPlace(axis.scale(.133*hand.scaling.z));
-      palm.rotation.setAll(0);
-      palm.position.set(0,0,.028);
       connect(upper,shoulder,elbow,.345);
-      // Sleeve -Y and glove +Z are the same axis in this pose.
       fore.position.copyFrom(elbow);
       fore.scaling.y=Vector3.Distance(elbow,wrist)/.311;
       fore.rotationQuaternion=grip.multiply(Quaternion.RotationAxis(Vector3.Right(),-Math.PI/2));
     }
-    return {side,hand,shoulder,upper,fore,emitter};
+    if(inspection){
+      alignWrist(new Vector3(side*.39,-.59,.147),new Vector3(side*.314,-.50+.025*side,.436),-side*.46,.78);
+    }
+    function poseArm({upper,lower,roll}:{upper:Vector3;lower:Vector3;roll:number}){
+      const elbow=shoulder.add(upper.normalizeToNew().scale(.345));
+      const wrist=elbow.add(lower.normalizeToNew().scale(.311));
+      alignWrist(elbow,wrist,roll,.90);
+    }
+    return {side,emitter,poseArm};
   });
-  const update=()=>arms.forEach(({side,hand,shoulder,upper,fore})=>{
+  const update=(t=0,width=1,reach=0,thrust?:Vector3,turn?:Vector3)=>{
     if(inspection)return;
-    const wrist=new Vector3(0,0,-.133*hand.scaling.z).applyRotationQuaternion(Quaternion.FromEulerVector(hand.rotation)).addInPlace(hand.position);
-    const elbow=Vector3.Center(shoulder,wrist).addInPlaceFromFloats(side*.16,-.17,-.03);
-    connect(upper,shoulder,elbow,.345);
-    connect(fore,elbow,wrist,.311);
-  });
-  return Object.assign(update,{torso,emitters:arms.map(arm=>arm.emitter)});
+    for(const arm of arms)arm.poseArm(armPose(arm.side,false,t,width,reach,thrust,turn));
+  };
+  update();
+  return Object.assign(update,{torso,poseArms:arms.map(arm=>arm.poseArm),emitters:arms.map(arm=>arm.emitter)});
 }

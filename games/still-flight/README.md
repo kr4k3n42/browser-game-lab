@@ -2,7 +2,9 @@
 
 The suit powered up hours before the astronaut woke. Its computer recognizes the equipment but cannot identify the stars or the structures ahead. Flight training covers the suit controls. Discovery is up to the player.
 
-Hold Space within 2.5 m of a rim, platform surface, or loose object's surface at relative speed below 1 m/s to grip. Release Space to let go. The open center of a ring has no grip point. The Space indicator lights when you can grab. A failed attempt shows whether to slow down or move closer. Enter secures a grip or directly latches a reachable anchor; Enter again detaches. A latched anchor persists after Space release. Holding Space while approaching grabs automatically when eligible. Losing focus releases temporary grips but preserves latched anchors. Any anchor can be grabbed. Service suit in Diagnostics repairs and replenishes the suit in place.
+During the wake-up alarm the planets rotate, the rings glow in sequence and the wreckage drifts. After 30 seconds, loose objects follow a gentle arc so the supplies stay nearby. Pressing Space or choosing **Engage Manual Control** preserves their motion and starts the flight and suit timers.
+
+Hold Space within 2.5 m of a rim, platform surface, or loose object's surface at relative speed below 1 m/s to grip. Release Space to let go. The open center of a ring has no grip point. The Space indicator lights when you can grab. A failed attempt shows whether to slow down or move closer. Enter secures a grip or directly latches a reachable anchor; Enter again detaches. A latched anchor persists after Space release. Holding Space while approaching grabs automatically when eligible. Losing focus releases temporary grips but preserves latched anchors. Any anchor can be grabbed. In Diagnostics, use supplies recovered from wreckage to repair the suit and replenish air and power.
 
 Grabbing mixes linear momentum using a 100 kg suited astronaut and cargo masses of 180, 280, and 380 kg. Thrusters and stabilization act on the combined mass with reduced response. The grip preserves the relative pose as cargo rotates. Releasing preserves cargo drift and astronaut velocity, including motion from rotation. Angular momentum transfer is a simplified mass-weighted approximation, not a full inertia-tensor or articulated grip simulation.
 
@@ -16,7 +18,8 @@ Press **Space** or select **Engage Manual Control** to answer the suit computer 
 | --- | --- |
 | W / X, A / D, Z / C | Forward / reverse, strafe left / right, headward / footward |
 | Arrows, Q / E | Pitch and yaw, roll left / right |
-| S | Hold to stabilize |
+| S | Hold to stabilize, or match the tethered surface’s motion |
+| K | Tap to connect a gravitational tether, hold to reel, tap again to disconnect |
 | Space, Enter | Hold to grip, toggle an anchor |
 | Either mouse button or one finger on the visor | Hold and drag to glance, release to recenter |
 | F / J | Fire the left / right photon blaster, or click its matching HUD key |
@@ -27,9 +30,21 @@ Press **Space** or select **Engage Manual Control** to answer the suit computer 
 | V | Open or close suit inspection |
 | Esc | Close inspection, otherwise pause or resume |
 
+Aim the crosshair at a rock, fragment, rim or platform within 40 m. Cyan brackets show the surface range, and the **K** button (**TETHER** on touchscreens) turns green when you can connect. Tap to link, or hold it from the start to pull. Releasing a hold lets you coast. Hold again to resume pulling or tap to disconnect. The connection breaks beyond 50 m. Only one surface can be linked at once.
+
+The field applies equal and opposite impulses to the suit and cargo. It counts a linked set of platforms as a single mass. Reeling targets up to 3 m/s of closing speed and brakes toward a 2 m gap. Release early and inertia carries both bodies onward. Hold **S** to match drift relative to the moving surface. The suit assists rotation gradually and drops an unsafe lock. When the brackets turn green, **Space** takes over with a physical grip and releases the tether. **Enter** latches the grip.
+
 Choose **Diagnostics** before starting or while paused. V also works mid-flight. Drag or use the left and right arrows to rotate. Select a system to turn the suit toward its hardware. Dashed lines lead to the far side of the suit. Select **Helmet** for a close view and **Full suit** to zoom back out. Flight and training progress freeze while the suit is on display.
 
-The diagnostic screen reports both photon blasters’ charge and thermal state and the current hand display mode. Suit integrity starts at 100%. Impacts from 2 m/s inward speed cost 2 percentage points, plus 3 per additional m/s, rounded to whole points. Sliding along a surface does not count toward impact speed. Contacts with the same object within 0.3 seconds count as one strike at the highest speed. The HUD briefly shows the new percentage. Diagnostics flags damage in amber, critical integrity at 25% or less in red, and a breach at 0%. Damaged seals lose oxygen in real time during flight and inspection. A breach drains a full tank in 50 seconds. At zero oxygen the suit opens Diagnostics on emergency reserve. Select **Service suit** to restore the seals, oxygen, battery, water, and both six-shot blaster charges. Each shot uses 2% battery. Three rapid shots from one wrist trigger a three-second cooling cycle. Servicing preserves remaining heat. Damage persists through pause and transit until RESET or a training restart. Visor clarity and nozzle status remain baseline readings. Telemetry reports no external signals in deep space.
+Two ruptured lockers drift ahead of the starting position. Each contains one seal cassette, one full air bottle and one full power cell. The first seal fault appears after 45 seconds of flight, or earlier after a hard impact. At 90% integrity, a full tank lasts about five minutes. A fully breached suit drains it in 50 seconds. The left gauntlet shows the leak. Diagnostics shows oxygen and estimated time to reserve.
+
+Tether to a locker and grip or anchor to open its service port. Use **1** to take a cassette, then **1** again to apply it, or carry it and patch later in Diagnostics. **2** connects air and **3** connects power. Tap again to disconnect. Releasing grip stops the transfer and preserves both levels. A full patch seals the leak. Air must still come from a bottle. Diagnostics can move suit battery charge into the wrists at 2% per shot. The service controls also support touch.
+
+A damaged seal chills the visor rim. Frost spreads as tank oxygen falls below 40%. The perimeter lights reflect off the crystals and pulse amber at 25% and red at 10%. Once integrity reaches 50% or lower, the next distinct hard impact (at least 2 m/s closing speed) cracks the visor. A seal cassette repairs the crack. Restoring pressure and sealing the suit lets the glass thaw.
+
+An empty main tank starts a 60-second in-suit air countdown. Blood O₂ is a gameplay meter that drops as the pilot loses peripheral vision. Diagnostics stays accessible, and the clock runs during repairs. A spare or connected bottle stops the countdown and gradually restores vision. The remaining reserve carries over if the tank empties again. At zero reserve the pilot loses consciousness. Press Space or choose Restart flight to begin with fresh stocks. Water is monitored but has no consumption or recovery mechanic in this encounter.
+
+Press **4 · Stow supplies** while gripping a locker to pack its remaining air, power and cassette. The suit has room for one extra tankful and one extra cell’s worth of power. Any overflow stays in the locker. In Diagnostics, **Use spare air** and **Use spare cell** draw only what fits. Identified lockers keep a **SALVAGE** or **EMPTY LOCKER** marker while navigation is on, even after drifting out of sight.
 
 Thrust follows the suit. Releasing a key ends thrust. Gravity and collisions can still change your velocity. The hand poses are animated input feedback. VR tracking, a story mission, and orbital gravity are outside this practice build.
 
@@ -65,8 +80,12 @@ Each shot briefly brings up the firing hand’s charge bar, then restores its se
 
 The suit pairs worn off-white armor with navy joints, carbon-fiber hardware and a gold visor. The two red chevrons lead to the collar latch. Look down by holding either mouse button and moving down to see them in flight. Deck mirrors show the same moving suit seen in first person. Drag down to lean forward over the collar and see both boots. Only the helmet shell is hidden in first person. The floating pose in flight and inspection brings the knees forward and lets the feet hang below them, following the neutral posture reference in [NASA’s spacesuit anthropometry presentation](https://ntrs.nasa.gov/citations/20240009834). The gold faceplate reflects a procedural sun and planet limb.
 
+The game and the lighting study share the painted light bands, weather and stellar flare in `illustration.ts` and the worn material finishes in `paint.ts`. The hand, wrist seal and forearm rotate together in `pose.ts` and `body.ts`. Each launch briefly lights the gloves unless reduced motion is enabled. The small flakes near the wreck are decorative. The two lockers, the torn hull and the loose rocks are physical objects.
+
 The game generates its sky, surface detail, and meshes locally. The sun in `main.ts` drives lighting across the sky, suit, and planets. `surface.ts` generates a shared noise texture. `sky.ts` batches stars into a single mesh. `worlds.ts` shades planets, atmospheres, and ring shadows. `hardware.ts` and `gloves.ts` build the station decks and articulated gloves. `effects.ts` owns short-lived flashes and exhaust, independent of the physical debris.
+
+Run `node games/still-flight/export.mjs` from the repository root to rebuild the single-file game at `outputs/Still.html`. Run `node games/still-flight/study/pose.test.mjs` to check both wrists through turns, thrust and grip poses.
 
 Run `npm run dev` from the repository root and open `/games/still-flight/`. The compact renderer loads on coarse pointers. Append `?mobile` to preview its landscape interface. Phone tilt needs a secure context and device permissions. Reduced motion softens the flashes.
 
-Run `node --experimental-strip-types games/still-flight/visuals.test.mjs` to check both scene configurations, ring openings, glove poses, pilot sightline, inspection camera, mirror projection, glove cameras and controls, suit colors, planet hierarchy, travel through all three routes, cargo recovery, and effect cleanup. Run `node --experimental-strip-types games/still-flight/rings.test.mjs` to check linking, separation, momentum, two-way crossings, speed limits and the alarm sequence at three frame rates. Run `npm run build` to check TypeScript and build the site.
+Run `node --experimental-strip-types games/still-flight/visuals.test.mjs` to check both scene configurations, ring openings, glove poses, pilot sightline, inspection camera, mirror projection, glove cameras and controls, suit colors, planet hierarchy, travel through all three routes, cargo recovery, and effect cleanup. Run `node --experimental-strip-types games/still-flight/rings.test.mjs` to check linking, separation, momentum, two-way crossings, speed limits and the alarm sequence at three frame rates. Run `node games/still-flight/salvage.test.mjs` to check the reserve countdown, frost, recovery and supply limits. Run `npm run build` to check TypeScript and build the site.
