@@ -1,6 +1,11 @@
+import { insulation } from './insulation';
+import { coating } from './paint';
 import { Engine, Scene, FreeCamera, Vector3, Quaternion, Matrix, Color3, Color4, HemisphericLight, DirectionalLight, TransformNode, type ShaderMaterial } from '@babylonjs/core';
 import './style.css';
 import { SuitSupplies } from './supplies';
+import { createVisor } from './visor';
+import { createLocker, createHullFragment, lockerStock } from './salvage';
+import { createSalvagePanel } from './salvagePanel';
 import { createInspection } from './inspection';
 import { createFinish, inkSuit, createStation, createBond } from './hardware';
 import { createReflections } from './reflections';
@@ -12,6 +17,7 @@ import { createAstronautBody, pilotEyeOffset, maxLookDown } from './body';
 import { createMobileControls, isMobileFlight } from './mobile';
 import { addWristRockets } from './rockets';
 import { updatePlanetRotation } from './planets';
+import { driftCargo, wakeDrift } from './drift';
 import { createCrossroads } from './crossroads';
 import { exits, gravityRisk, stabilize, suitAcceleration, type Region } from './passage';
 import { launchMomentum } from './recoil';
@@ -22,6 +28,8 @@ import { boxContact, artifactContact, boxesContact, collisionImpulse, deckHalf, 
   surfaceGap, gripReach, gripSpeed, hardImpactSpeed, SuitIntegrity } from './collision';
 import { createLaunchFeedback } from './launch';
 import { RingField, thrustStep, cruise } from './rings';
+import { GravitationalTether, pickTether, motionRelativeTo, canMatchTetherSpin, acquisitionRange, breakRange, type TetherEvent } from './tether';
+import { createTetherDisplay } from './tetherDisplay';
 
 const canvas=document.querySelector<HTMLCanvasElement>('#flight')!;
 const engine=new Engine(canvas,true),scene=new Scene(engine);
@@ -37,23 +45,27 @@ function fitVisor(){
 fitVisor();
 camera.updateUpVectorFromRotation=true;
 new HemisphericLight('ambient',new Vector3(0,1,0),scene).intensity=.18;
-const sunDirection=new Vector3(-.54,.82,-.16).normalize();
+const sunDirection=new Vector3(.54,.438,1).normalize();
 const sunlight=new DirectionalLight('system-sun',sunDirection.scale(-1),scene);
 sunlight.diffuse=new Color3(1,.94,.82);sunlight.intensity=1.4;
 const compact=isMobileFlight();
 const atlas=createNoiseAtlas(scene,compact);
 const finish=createFinish(scene,atlas,sunDirection);
 
+const wreckFinish=coating(scene,atlas,sunDirection,'wreck');
+const ringFinish=coating(scene,atlas,sunDirection,'ring');
+const minerals=coating(scene,atlas,sunDirection,'rock');
+const flakes=insulation(scene,wreckFinish,compact?34:90);
+flakes.cloud.position.copyFrom(pilotStart());
 const starShell=createSky(scene,sunDirection,atlas,compact);
-const crossroads=createCrossroads(scene,starShell,atlas,sunDirection,compact,finish);
+const crossroads=createCrossroads(scene,starShell,atlas,sunDirection,compact,minerals);
 const {transit,planets:planetSystem}=crossroads;
 const positions=launchPositions();
-const anchors=positions.map((position,i)=>createStation(scene,finish,position,i));
+const anchors=positions.map((position,i)=>createStation(scene,ringFinish,position,i));
 const cargo=anchors.map((ring,i)=>({root:ring.parent as TransformNode, mass:180+i*100,radius:0, velocity:Vector3.Zero(), spin:Vector3.Zero(), orientation:Quaternion.Identity(), visited:false}));
 const field=new RingField(cargo);
-field.startLinked();
 const available=(i:number)=>cargo[i].root.isEnabled()&&!transit.falling(cargo[i]);
-const bonds=[createBond(scene,finish),createBond(scene,finish)];
+const bonds=[createBond(scene,ringFinish),createBond(scene,ringFinish)];
 function illuminate(){
   bonds.forEach(({root,shader},k)=>{
     const i=field.linked[k],j=field.linked[k+1];
@@ -74,10 +86,17 @@ function illuminate(){
 function cargoHighlight(index:number,gripped:boolean){
   if(index<3)return;
   const mesh=cargo[index].root;
-  if('renderOutline' in mesh){const fragment=mesh as import('@babylonjs/core').Mesh;fragment.renderOutline=gripped;fragment.outlineColor=Color3.FromHexString('#efb75d');fragment.outlineWidth=.035;}
+  const pieces='renderOutline' in mesh?[mesh]:mesh.getChildMeshes();
+  for(const piece of pieces){
+    const fragment=piece as import('@babylonjs/core').Mesh;
+    fragment.renderOutline=gripped;
+    fragment.outlineColor=Color3.FromHexString('#efb75d');
+    fragment.outlineWidth=.035;
+  }
 }
 const astronautMass=100;
 const helmet=document.querySelector<HTMLElement>('#helmet')!;
+const {updateVisor,updateVision}=createVisor(helmet);
 // Shots follow the camera's center ray even during a head glance.
 const reticle=document.querySelector('.cross')!;
 helmet.append(reticle);
@@ -86,6 +105,11 @@ let displayTime=0;
 function handReadings(){return wristRockets.blasters.map(b=>b.display);}
 const gloveLight=new Color4(0,0,0,0);
 function updateGloveDisplays(hazard:boolean){
+  const leftGlass=hands[0].tablet.screen.material as ShaderMaterial;
+  const transfer=salvage.transferring;
+  const airStatus=integrity.percent<100?1:supplies.oxygen<=25?.75:0;
+  leftGlass.setFloat('airLevel',supplies[transfer??'oxygen']/100)
+    .setFloat('leaking',transfer==='battery'?3:transfer==='oxygen'?2:airStatus);
   // Sample the visor once for both hands, including reduced-motion styles.
   // Ordinary flight needs no style reads.
   const waking=helmet.dataset.wake==='awake';
@@ -101,6 +125,7 @@ function updateGloveDisplays(hazard:boolean){
 let impactFlash=0;
 let integrity=new SuitIntegrity();
 const supplies=new SuitSupplies();
+let wakeTime=0,initialLeakPending=true;
 function suitImpact(target:object,closing:number){
   if(closing<hardImpactSpeed)return;
   impactFlash=.9;
@@ -226,17 +251,25 @@ function updateNavigation(){
       if(score<closest){lead=j;closest=score;}
     }
     if(field.includes(held))lead=held;
+    if(field.includes(tether.index))lead=tether.index;
   }
   cargo.forEach((c,i)=>{
-    const delta=c.root.position.subtract(camera.position),local=rotate(delta,inverse);
+    const contact = i===tether.index ? tether.point(camera.position) : undefined;
+    const delta=(contact?.point??c.root.position).subtract(camera.position),local=rotate(delta,inverse);
     const depth=Math.max(Math.abs(local.z),.001);
     const x=local.x/depth/tan/aspect*w/2,y=-local.y/depth/tan*h/2;
     const marker=beacons[i];
     const distance=delta.length(),visible=local.z>0&&inside(x,y);
-    marker.hidden=!available(i)||distance<.1||field.includes(i)&&i!==lead;
-    if(i<3&&!marker.hidden){
+    marker.hidden=!available(i)||distance<.1||field.includes(i)&&i!==lead||!!contact&&tetherDisplay.marked();
+    if((i<3||lockerStock(c.root))&&!marker.hidden){
       const name=marker.querySelector<HTMLElement>('.beacon-name')!;
-      const label=field.includes(i)?formatMass(field.mass(i)):formatMass(c.mass);
+      const stock=lockerStock(c.root);
+      if(stock&&distance<14)c.root.metadata.identified=true;
+      let label=formatMass(field.includes(i)?field.mass(i):c.mass);
+      if(stock&&c.root.metadata.identified){
+        label=stock.oxygen+stock.battery+stock.patches>0?'SALVAGE':'EMPTY LOCKER';
+        marker.classList.add('known-locker');
+      }
       if(name.textContent!==label)name.textContent=label;
     }
     if(marker.hidden)return;
@@ -265,7 +298,8 @@ function updateNavigation(){
     marker.classList.toggle('attached-beacon',held===i);
     marker.querySelector<HTMLElement>('.beacon-chevron')!.style.transform=`rotate(${Math.atan2(dy,dx)}rad)`;
     const label=marker.querySelector<HTMLElement>('.beacon-label')!;
-    const closing=Vector3.Dot(velocity.subtract(c.velocity),delta.scale(1/distance));
+    const pointVelocity=contact?c.velocity.add(Vector3.Cross(c.spin,contact.point.subtract(c.root.position))):c.velocity;
+    const closing=Vector3.Dot(velocity.subtract(pointVelocity),delta.scale(1/distance));
     const rate=Math.abs(closing)<.005?0:closing;
     label.querySelector<HTMLElement>('.beacon-distance')!.textContent=`${distance.toFixed(1)} m`;
     const speedLabel=label.querySelector<HTMLElement>('.beacon-rate')!;
@@ -280,6 +314,7 @@ let gripOffset=Vector3.Zero(),gripOrientation=Quaternion.Identity();
 function rotate(v:Vector3,q:Quaternion){return Vector3.TransformNormal(v,Matrix.FromQuaternionToRef(q,Matrix.Identity()));}
 function releaseGrip(){
   if(held<0)return;
+  salvage.disconnect();
   const c=cargo[held],offset=rotate(gripOffset,c.orientation);
   velocity=c.velocity.add(Vector3.Cross(c.spin,offset));
   angular=rotate(c.spin,body.conjugate());
@@ -291,13 +326,14 @@ function gripTarget(){
   let index=-1,nearest=Infinity,tooFast=false;
   if(held>=0||transit.inTransit)return {index,tooFast};
   cargo.forEach((c,i)=>{
+    if(tether.connected && i!==tether.index)return;
     if(!available(i)||Vector3.DistanceSquared(position,c.root.position)>((c.radius||stationBounds)+gripReach)**2)return;
     const offset=position.subtract(c.root.position);
     const distance=surfaceGap(rotate(offset,c.orientation.conjugate()),i,c.radius);
     if(distance>gripReach)return;
     // Match the motion at the attachment point, including a spinning deck.
-    const relative=velocity.subtract(c.velocity).subtractInPlace(Vector3.Cross(c.spin,offset));
-    if(relative.lengthSquared()>=gripSpeed**2){tooFast=true;return;}
+    const relative=motionRelativeTo({position,velocity,angular,body},c);
+    if(relative.velocity.lengthSquared()>=gripSpeed**2){tooFast=true;return;}
     if(distance<nearest){nearest=distance;index=i;}
   });
   return {index,tooFast};
@@ -307,14 +343,20 @@ function grab(){
   if(held>=0)return;
   const {index}=gripTarget();
   if(index<0){gripHintUntil=performance.now()+850;return;}
+  tether.disconnect();
   gripHintUntil=0;
   const c=cargo[index],total=astronautMass+c.mass;
   field.forget('pilot');field.forget(c);
-  c.velocity=c.velocity.scale(c.mass/total).add(velocity.scale(astronautMass/total));
   c.spin=c.spin.scale(c.mass/total).add(rotate(angular,body).scale(astronautMass/total));
-  gripOffset=rotate(position.subtract(c.root.position),c.orientation.conjugate());
+  const offset=position.subtract(c.root.position);
+  // The grip solver adds the tangential velocity back at the pilot's position.
+  // Subtract it here or a synchronized grab gives both bodies a second kick.
+  const atCenter=velocity.subtract(Vector3.Cross(c.spin,offset));
+  c.velocity=c.velocity.scale(c.mass/total).add(atCenter.scale(astronautMass/total));
+  gripOffset=rotate(offset,c.orientation.conjugate());
   gripOrientation=c.orientation.conjugate().multiply(body);
   held=index;attached=true;
+  if(lockerStock(c.root))c.root.metadata.identified=true;
   cargoHighlight(index,true);
   message.textContent='Grip secured. Thrusters now move the combined mass. Release Space to let go; Enter secures the anchor.';
 }
@@ -452,6 +494,8 @@ function collideCargo(){
 }
 const suit=new TransformNode('suit',scene);
 const hands=[-1,1].map(side=>createGlove(scene,suit,finish,side));
+let reach=0;
+const poseThrust=Vector3.Zero(),poseTurn=Vector3.Zero();
 const updateBody=createAstronautBody(scene,suit,finish,hands);
 inkSuit(scene,suit);
 const optics=createReflections(scene,camera,suit,hands,atlas,finish,sunDirection,compact,cargo.map(c=>c.root));
@@ -572,7 +616,7 @@ function shiftThrust(){
   // Let a short Shift + / chord finish before engaging the jets.
   return ['ShiftLeft','ShiftRight'].some(code=>keys.has(code)&&performance.now()-(pressTimes.get(code)??0)>180);
 }
-function updateKeyboard(){
+function updateKeyboard(tetherAvailable:boolean){
   const now=performance.now();
   modeKey.classList.toggle('pressed',keys.has('Slash')||now-(pressTimes.get('Slash')??-Infinity)<140);
   const aliases:Record<string,string[]>={KeyZ:['ShiftLeft','ShiftRight'],Enter:['NumpadEnter']};
@@ -590,11 +634,20 @@ function updateKeyboard(){
   if(current==='Enter'||current==='NumpadEnter')label=latched?'Anchored':'Detached';
   if(current==='Space'||mobile.grab)label=latched?'Anchored':held>=0?'Grabbing':'';
   if(ready&&!label)label=mobile.mobile?'Grab ready':'Space · Grab';
+  if(tetherAvailable&&!ready&&(!label||looking))label=mobile.mobile?'Tether ready':'K · Tether';
   if(blocked)label=hint;
-  if(impactFlash>0)label='Suit integrity · '+integrity.percent+'%';
+  if(tether.connected){
+    if(ready)label=mobile.mobile?'Grab ready':'Space · Grab';
+    else if(keys.has('KeyS')||mobile.brake)label='Matching drift';
+    else if(tether.reeling)label='Reeling in';
+    else label=mobile.mobile?'Hold to reel · Tap to release':'Hold K to reel · Tap K to release';
+  }
+  if(now<tetherHintUntil && !tether.connected)label=tetherHint;
+  if(impactFlash>0)label=(integrity.cracked?'Visor cracked · Suit ':'Suit integrity · ')+integrity.percent+'%';
   if(!active||paused)label='';
-  actionName.dataset.tone=impactFlash>0?'impact':blocked?'caution':'normal';
+  actionName.dataset.tone=impactFlash>0?'impact':blocked||now<tetherHintUntil?'caution':'normal';
   if(actionName.textContent!==label)actionName.textContent=label;
+  return ready;
 }
 const axis=(positive:string,negative:string)=>Number(keys.has(positive))-Number(keys.has(negative));
 function clearPlanetDebris(){
@@ -603,49 +656,90 @@ function clearPlanetDebris(){
   cargo.splice(3).forEach(c=>c.root.dispose());beacons.splice(3).forEach(marker=>marker.remove());
 }
 
-function clear(){if(held>=0&&!latched)releaseGrip();keys.clear();mouseButtons.clear();touchGlance=undefined;looking=false;diagnostics=false;}
+function clear(){tether.cancelInput();if(held>=0&&!latched)releaseGrip();keys.clear();mouseButtons.clear();touchGlance=undefined;looking=false;diagnostics=false;}
 function reset(){position=pilotStart();velocity=Vector3.Zero();angular=Vector3.Zero();body=Quaternion.Identity();headX=headY=0;attached=false;held=-1;latched=false;diagnostics=false;cargo.forEach((c,i)=>{c.root.position.copyFrom(positions[i]);c.velocity.setAll(0);c.spin.setAll(0);c.orientation=Quaternion.Identity();c.root.rotationQuaternion=c.orientation;c.visited=false;});clear();message.textContent='';}
 let touchGlance:number|undefined;
 const inspection=createInspection(engine,atlas,canvas,()=>{
   // Stop command inputs while the turntable owns the keyboard. Releasing
   // Space still ends a temporary grip, and a latched anchor stays latched.
+  tether.cancelInput();
   keys.clear();
   mouseButtons.clear();
   touchGlance=undefined;
   looking=false;
   diagnostics=false;
-},()=>{
+},(action)=>{
   if(!active)return;
-  integrity=new SuitIntegrity();
-  Object.assign(supplies,new SuitSupplies());
-  for(const blaster of wristRockets.blasters)blaster.recharge();
-  suitCommentary.setOxygen(100,100);
+  if(action==='patch')supplies.patch(integrity);
+  else if(action==='oxygen'||action==='battery')supplies.useSpare(action);
+  else for(const blaster of wristRockets.blasters)blaster.recharge(supplies);
 });
+const salvage=createSalvagePanel(supplies,()=>integrity,()=>active&&!paused&&!inspection.open&&held>=0?lockerStock(cargo[held].root):undefined);
+// Physics caps long frames for collision stability. Keep the breathing
+// clock in real seconds, excluding pauses and time before manual control.
+let breathingSince=0;
 function setPaused(value:boolean){
+  if(!value&&supplies.unconscious)return;
+  if(!value&&paused)breathingSince=performance.now();
   paused=value;
   button.textContent=paused?'RESUME':'RESET';
 }
+// The scene is already present behind the wake alarm. Space hands the
+// existing wreckage over to the simulation without popping it into view.
+function placeWreckage(){
+  transit.reset(cargo);
+  crossroads.show('Pelagic',true);
+  flakes.cloud.setEnabled(true);
+  crossroads.seed().forEach(addCargo);
+  const wreckage=[createHullFragment(scene,wreckFinish),createLocker(scene,wreckFinish,false),createLocker(scene,wreckFinish,true)];
+  for(const piece of wreckage){
+    piece.root.rotationQuaternion=piece.orientation;
+    transit.add(piece);
+    addCargo(piece);
+  }
+  field.startLinked();
+}
 function startPractice(){
-  clearPlanetDebris();
+  salvage.disconnect();
+  initialLeakPending=true;
+  wakeTime=0;
+  recovery.hidden=true;
+  document.body.classList.remove('reserve-exhausted');
+  tether.disconnect();
+  tetherHintUntil=0;
+  if(active){
+    clearPlanetDebris();
+    reset();
+    wristRockets.reset();
+    placeWreckage();
+    displayTime=0;
+  }
+  openingDrift=undefined;
+  reach=0;
+  poseThrust.setAll(0);poseTurn.setAll(0);
   integrity=new SuitIntegrity();
   Object.assign(supplies,new SuitSupplies());
   gripHintUntil=0;
   active=true;
+  breathingSince=performance.now();
   setPaused(false);
   document.body.classList.add('running');
-  reset();
   flightTutorial.start();
   suitCommentary.reset();
-  wristRockets.reset();
-  transit.reset(cargo);
-  crossroads.show('Pelagic',true);
-  crossroads.seed().forEach(addCargo);
-  field.startLinked();
   launchFX.enableAudio();launchFX.reset();
   arrivalTime=0;impactFlash=0;
   arrivalLabel.hidden=true;crossingVeil.hidden=true;
 }
 const engage=document.querySelector<HTMLButtonElement>('#engage')!;
+const recovery=document.createElement('button');
+recovery.id='recovery-restart';recovery.hidden=true;
+recovery.textContent='Restart flight';
+recovery.setAttribute('aria-describedby','hypoxia');
+recovery.onclick=()=>{
+  startPractice();
+  canvas.focus({preventScroll:true});
+};
+document.body.append(recovery);
 function engageManualControl(){
   if(active||inspection.open||mobileControls.state.portrait)return;
   startPractice();
@@ -666,6 +760,13 @@ function flightKey(e:KeyboardEvent){
 }
 window.addEventListener('keydown',e=>{
   const code=flightKey(e);
+  if(!recovery.hidden){
+    if(code==='Space'||code==='Enter'||code==='NumpadEnter'){
+      e.preventDefault();
+      if(!e.repeat&&!mobileControls.state.portrait)recovery.click();
+    }
+    return;
+  }
   if(!active){
     if(code!=='Space'||inspection.open||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
     if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input,textarea,select')))return;
@@ -680,6 +781,17 @@ window.addEventListener('keydown',e=>{
   if(code==='Space'&&e.repeat)return;
   if(code==='Escape'&&!e.repeat){setPaused(!paused);clear();}
   if(paused)return;
+  if(/^Digit[1-4]$/.test(code)&&held>=0&&lockerStock(cargo[held].root)){
+    if(!e.repeat)salvage.action(code);
+    e.preventDefault();
+    return;
+  }
+  if(code==='KeyK'){
+    if(inspection.open||e.altKey||e.metaKey||e.ctrlKey||e.isComposing)return;
+    e.preventDefault();
+    if(!e.repeat)pressTether();
+    return;
+  }
   if(code==='Tab')diagnostics=true;
   if(code==='Space')grab();
   if((code==='Enter'||code==='NumpadEnter')&&!e.repeat){
@@ -694,6 +806,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('keyup',e=>{
   const code=flightKey(e);
   keys.delete(code);
+  if(code==='KeyK')tether.release();
   if(code==='Tab')diagnostics=false;
   if(code==='Space'&&held>=0&&!latched)releaseGrip();
 });
@@ -800,7 +913,8 @@ if(mobileControls.state.mobile){
 const flightTutorial=createFlightTutorial(mobileControls.state.mobile,()=>{
   // Leave the linked launcher in place. Bring the lesson's loose rock
   // within reach only after a deliberate stop, off the central flight path.
-  const target=cargo.slice(3).find((_,i)=>available(i+3));
+  if(tether.connected||held>=0)return;
+  const target=cargo.slice(3).find((c,i)=>available(i+3)&&!lockerStock(c.root));
   if(!target||transit.inTransit){flightTutorial.skipLesson();return;}
   field.forget(target);
   target.root.position.copyFrom(position.add(rotate(new Vector3(-1.58,0,1.85),body)));
@@ -808,8 +922,71 @@ const flightTutorial=createFlightTutorial(mobileControls.state.mobile,()=>{
   velocity.setAll(0);angular.setAll(0);
 },startPractice);
 const suitCommentary=createSuitCommentary();
+const tether = new GravitationalTether(cargo,field,astronautMass,tetherFeedback);
+const tetherDisplay = createTetherDisplay(scene,camera,compact);
+let tetherHint = '';
+let tetherHintUntil = 0;
+function tetherFeedback(event:TetherEvent){
+  suitCommentary.tetherRemark(event);
+  if(event==='unsafe'||event==='lost'){
+    tetherHint = event==='unsafe' ? 'Spin exceeds tether limit' : 'Tether out of range';
+    tetherHintUntil = performance.now()+1800;
+  }
+}
+
+function aimTether(){
+  if(!active || paused || held>=0 || transit.inTransit || tether.connected)return;
+  const direction = Vector3.Forward().applyRotationQuaternion(camera.rotationQuaternion!);
+  const hit = pickTether(camera.position,direction,cargo,available);
+  if(!hit)return;
+  // A planet can occlude a loose rock, but is not a movable grip target.
+  for(const {mesh,radius} of planetSystem){
+    if(!mesh.isEnabled())continue;
+    const delta=mesh.position.subtract(camera.position);
+    const projection=Vector3.Dot(delta,direction);
+    const chord2=radius*radius-delta.lengthSquared()+projection*projection;
+    if(projection>0 && chord2>=0 && projection-Math.sqrt(chord2)<hit.distance)return;
+  }
+  return hit;
+}
+
+function pressTether(){
+  if(!active||paused||inspection.open||transit.inTransit)return;
+  tetherHintUntil=0;
+  const hit=aimTether();
+  if(!hit&&!tether.connected){
+    tetherHint=held>=0?'Release grip first':`Aim at a surface within ${acquisitionRange} m`;
+    tetherHintUntil=performance.now()+1400;
+    return;
+  }
+  if(hit&&!canMatchTetherSpin(cargo[hit.index],position)){tetherFeedback('unsafe');return;}
+  tether.press(hit);
+}
+const tetherButton=tetherDisplay.key;
+let tetherPointer:number|undefined;
+tetherButton.onpointerdown=event=>{
+  // The other thumb may already be aiming the visor.
+  if(event.button!==0||tetherPointer!==undefined)return;
+  event.preventDefault();
+  tetherPointer=event.pointerId;
+  tetherButton.setPointerCapture(event.pointerId);
+  pressTether();
+};
+tetherButton.onpointerup=event=>{
+  if(event.pointerId!==tetherPointer)return;
+  tetherPointer=undefined;
+  tether.release();
+};
+tetherButton.onpointercancel=tetherButton.onlostpointercapture=event=>{
+  if(event.pointerId!==tetherPointer)return;
+  tetherPointer=undefined;
+  tether.cancelInput();
+};
+tetherButton.onclick=event=>{
+  if(event.detail===0){pressTether();tether.release();}
+};
 const effects=createFlightEffects(scene,atlas,matchMedia('(prefers-reduced-motion: reduce)').matches);
-const wristRockets=addWristRockets(scene,camera,updateBody.emitters,planetSystem,effects,()=>active&&!paused&&!inspection.open&&supplies.oxygen>0,supplies,fragment=>{
+const wristRockets=addWristRockets(scene,camera,updateBody.emitters,planetSystem,effects,minerals,()=>active&&!paused&&!inspection.open&&supplies.oxygen>0,fragment=>{
   transit.add(fragment);addCargo(fragment);
 },direction=>{
   flightTutorial.recordShot();
@@ -825,6 +1002,7 @@ const wristRockets=addWristRockets(scene,camera,updateBody.emitters,planetSystem
   return launch.rocketVelocity.add(pointVelocity);
 },()=>cargo,target=>{
   const index=cargo.indexOf(target);
+  if(index>=0&&index===tether.index)tether.disconnect();
   if(index===held)releaseGrip();
   field.forget(target);transit.remove(target);target.velocity.setAll(0);target.spin.setAll(0);
   if(index>=0)beacons[index].hidden=true;
@@ -848,6 +1026,7 @@ window.addEventListener('keydown',event=>{
   event.preventDefault();navigation.hidden=!navigation.hidden;
 });
 function arrive(where:Region){
+  tether.disconnect();
   if(held>=0){
     // Rebase the pair together so the grip has no jump on the next tick.
     const c=cargo[held];
@@ -859,6 +1038,7 @@ function arrive(where:Region){
   headX=headY=impactFlash=0;
   wristRockets.clearTransient();
   crossroads.show(where);
+  flakes.cloud.setEnabled(where==='Pelagic');
   field.clearPasses();
   flightTutorial.skipLesson();
   launchFX.reset();arrivalTime=5;
@@ -866,24 +1046,63 @@ function arrive(where:Region){
   arrivalLabel.hidden=false;
 }
 
+placeWreckage();
+let openingDrift:ReturnType<typeof wakeDrift>|undefined=wakeDrift(cargo);
 engine.runRenderLoop(()=>{
 const dt=Math.min(engine.getDeltaTime()/1000,.04);
 if(active&&!paused&&!document.hidden){
-  supplies.advance(dt,integrity.percent);
-  if(!reducedMotion.matches)displayTime=(displayTime+dt)%120;
+  if(!inspection.open){
+    wakeTime+=dt;
+    if(initialLeakPending&&integrity.percent<100)initialLeakPending=false;
+    if(initialLeakPending&&wakeTime>=45){
+      initialLeakPending=false;
+      integrity.percent=90;
+    }
+  }
+  const now=performance.now();
+  const elapsed=(now-breathingSince)/1000;
+  breathingSince=now;
+  salvage.update(elapsed);
+  if(held>=0&&lockerStock(cargo[held].root)){
+    const rack=cargo[held].root.metadata;
+    rack.patch.setEnabled(rack.stock.patches>0);
+  }
+  supplies.advance(elapsed,integrity.percent);
   for(const blaster of wristRockets.blasters)blaster.advance(dt);
 }
-if(active&&supplies.oxygen===0&&!inspection.open)inspection.enter();
-suitCommentary.setOxygen(integrity.percent,supplies.oxygen);
-const needsService=integrity.percent<100||supplies.battery<100||supplies.water<99.99;
-inspection.render(!active||paused||needsService,active,optics.screens,integrity.percent,supplies,wristRockets.blasters);
+if(paused||inspection.open)salvage.disconnect();
+if(active&&supplies.unconscious){
+  if(recovery.hidden){
+    if(inspection.open)inspection.close();
+    clear();setPaused(true);
+    salvage.disconnect();
+    document.body.classList.add('reserve-exhausted');
+    recovery.hidden=false;
+    recovery.focus({preventScroll:true});
+  }
+  return;
+}
+updateVision(supplies.bloodOxygen);
+suitCommentary.setOxygen(integrity.percent,supplies.oxygen,supplies.reserve,dt,active&&!paused,supplies.spare.oxygen,supplies.bloodOxygen);
+const needsService=integrity.percent<100||supplies.battery<100||supplies.oxygen<100||supplies.patches>0||
+  supplies.spare.oxygen>0||supplies.spare.battery>0||wristRockets.blasters.some(b=>b.shots<6);
+inspection.render(!active||paused||needsService,active,optics.screens,integrity.percent,supplies,wristRockets.blasters,integrity.cracked);
 if(inspection.open)return;
 let thrust=Vector3.Zero(),turn=Vector3.Zero();
 mobileControls.update();
 const mobile=mobileControls.state;
 if(mobile.portrait&&active&&!paused)suspendFlight();
+// The pilot can wake at any point in the same moving scene.
+const worldDt=paused||document.hidden?0:dt;
+if(worldDt>0){
+  if(!reducedMotion.matches)displayTime+=worldDt;
+  if(openingDrift){
+    openingDrift(worldDt);
+    field.dock(worldDt,held,available);
+  }
+}
 const braking=active&&!paused&&(keys.has('KeyS')||mobile.brake);
-if(active&&!paused){
+if(active&&worldDt>0){
   if((keys.has('Space')||mobile.grab)&&held<0)grab();
   if(!looking){headX*=Math.exp(-dt*7);headY*=Math.exp(-dt*7);}
   if(!diagnostics&&!braking){
@@ -899,7 +1118,9 @@ if(active&&!paused){
   const worldThrust=rotate(thrust,body);
   if(held<0){
     thrustStep(velocity,worldThrust,step*suitAcceleration);angular.addInPlace(turn.scale(step*.6));
-    if(braking){
+    if(tether.connected){
+      tether.step(step,{position,velocity,angular,body},braking,turn.lengthSquared()>0);
+    }else if(braking){
       stabilize(transit.gates[0],{position,velocity},undefined,1,step);
       angular.scaleInPlace(Math.exp(-step*2.8));
     }
@@ -914,13 +1135,7 @@ if(active&&!paused){
       c.spin.scaleInPlace(Math.exp(-step*2.8*response));
     }
   }
-  cargo.forEach(c=>{
-    if(!c.root.isEnabled())return;
-    c.root.position.addInPlace(c.velocity.scale(step));
-    const speed=c.spin.length();
-    if(speed>0)c.orientation=Quaternion.RotationAxis(c.spin.scale(1/speed),speed*step).multiply(c.orientation).normalize();
-    c.root.rotationQuaternion=c.orientation;
-  });
+  driftCargo(cargo,step);
   field.dock(step,held,available);
   collideCargo();
   resolveSuitContacts();
@@ -939,18 +1154,22 @@ if(active&&!paused){
     }
   }
   const destination=transit.step(step,{position,velocity},held<0?undefined:cargo[held]);
+  if(tether.connected){
+    if(transit.inTransit||!available(tether.index))tether.disconnect();
+    else if(tether.point(position)!.distance>breakRange)tether.disconnect('lost');
+  }
   if(field.linked.some(i=>transit.falling(cargo[i])||transit.location(cargo[i])!==transit.location(cargo[field.linked[0]])))field.unlink();
   if(destination){arrive(destination);break;}
   }
   arrivalTime=Math.max(0,arrivalTime-dt);
 }
-launchFX.update(active&&!paused?dt:0,velocity,baseLens,!navigation.hidden);
-crossroads.advance(paused?0:dt);
+finish.setFloat('sweep',launchFX.update(active&&!paused?dt:0,velocity,baseLens,!navigation.hidden));
+crossroads.advance(worldDt);
+if(flakes.cloud.isEnabled())flakes.animate(displayTime);
 crossingVeil.hidden=transit.fade<=0;
 if(!crossingVeil.hidden)crossingVeil.style.opacity=String(transit.fade);
 arrivalLabel.hidden=arrivalTime<=0;
 if(arrivalTime>0)arrivalLabel.style.opacity=String(Math.min(1,arrivalTime)*Math.min(1,(5-arrivalTime)*1.8));
-updateKeyboard();
 flightStatus.textContent=attached?'ANCHORED':velocity.length()<.02&&angular.length()<.005?'STABLE':'DRIFTING';
 updateMotionReadout();
 if(!active)impactFlash=0;
@@ -964,14 +1183,29 @@ suit.position.copyFrom(position);suit.rotationQuaternion=body;camera.position.co
 document.body.classList.toggle('looking-down',headX>.43);
 hands.forEach(h=>h.pose(dt,thrust,turn,braking,held>=0));
 reassurance.hidden=!diagnostics||risk!=='clear';
-updateBody();
+const easing=paused?0:reducedMotion.matches?1:1-Math.exp(-dt*14);
+reach+=(Number(held>=0)-reach)*easing;
+Vector3.LerpToRef(poseThrust,thrust,easing,poseThrust);
+Vector3.LerpToRef(poseTurn,turn,easing,poseTurn);
+updateBody(displayTime,Math.min(1,engine.getAspectRatio(camera)/1.38),reach,poseThrust,poseTurn);
 illuminate();
-updateGloveDisplays(collisionWarning||risk!=='clear');
+const airAlarm=supplies.airAlarm;
+if(helmet.dataset.air!==airAlarm)helmet.dataset.air=airAlarm;
+updateGloveDisplays(collisionWarning||risk!=='clear'||!!airAlarm);
+updateVisor(supplies.frost,integrity.cracked,gloveLight);
+const aimedSurface = aimTether();
+const tetherHit = tether.point(position) ?? (aimedSurface && canMatchTetherSpin(cargo[aimedSurface.index],position) ? aimedSurface : undefined);
+const canGrab = updateKeyboard(!!tetherHit&&!tether.connected);
+const emitter = position.add(rotate(new Vector3(0,-.385,.21),body));
+tetherDisplay.update(tetherHit,emitter,tether.connected,tether.reeling&&!braking,
+  tether.connected&&canGrab,displayTime,reducedMotion.matches);
 updateNavigation();
-flightTutorial.update(dt,{active,paused:paused||risk!=='clear',speed:velocity.length(),spin:angular.length(),thrust:thrust.length(),braking,held:held>=0});
+const trainingMotion = tether.connected ? motionRelativeTo({position,velocity,angular,body},cargo[tether.index]) : {velocity,angular};
+flightTutorial.update(dt,{active,paused:paused||risk!=='clear',speed:trainingMotion.velocity.length(),spin:trainingMotion.angular.length(),
+  thrust:thrust.length(),braking,held:held>=0,tethered:tether.connected});
 const losses=crossroads.losses();
 suitCommentary.update(dt,{active,paused,thrust:thrust.length(),turn:turn.length(),speed:velocity.length(),spin:angular.length(),distance:position.length(),outwardSpeed:Vector3.Dot(position,velocity)/Math.max(position.length(),.001),destroyed:losses.destroyed+cargo.filter(c=>!transit.location(c)).length,allPlanetsDestroyed:losses.empty});
-if(active&&!paused)updatePlanetRotation(planetSystem,dt);
+if(worldDt>0)updatePlanetRotation(planetSystem,worldDt);
 telemetry.textContent=`${paused?'PAUSED · ESC TO RESUME':attached?`${latched?'ANCHORED':'GRIPPING'} · ${cargo[held].mass+astronautMass} kg`:'FREE DRIFT'} | ${velocity.length().toFixed(2)} m/s | ${(angular.length()*180/Math.PI).toFixed(1)} °/s`;
 scene.render();});
 window.addEventListener('resize',()=>{engine.resize();fitVisor();});

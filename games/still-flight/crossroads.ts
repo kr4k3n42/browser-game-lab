@@ -11,7 +11,8 @@ export function createCrossroads(scene:Scene,sky:ReturnType<typeof createSky>,at
   const transit=new Transit();
   const planets=systems.flatMap(home=>{
     const main=MeshBuilder.CreateSphere(home,{diameter:100,segments:compact?40:64},scene);
-    main.position.set(139,-73,156);
+    // Frame the approach with Pelagic’s sunlit limb, clear of the ring axis.
+    if(home==='Pelagic')main.position.set(-64,-34,pilotStart().z+49);
     return createPlanetSystem(scene,main,atlas,sun,compact,home);
   });
   const destroyed=new Set<TransformNode>();
@@ -68,7 +69,7 @@ export function createCrossroads(scene:Scene,sky:ReturnType<typeof createSky>,at
       looseRock('Borealis',1,5.1,-2.4,15,.54),
       looseRock('Ember',0,3.5,1.8,11,.74),
       looseRock('Ember',1,-4.2,-2,13,1.02),
-      looseRock('Pelagic',2,-3.58,-.44,pilotStart().z+7.3,.54)
+      looseRock('Pelagic',2,-4.92,-.82,pilotStart().z+7.3,.54)
     ];
   }
   function advance(dt:number){sky.advance(dt);portals.advance(dt);}

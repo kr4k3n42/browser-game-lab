@@ -18,6 +18,7 @@ precision highp float;
 varying vec2 xy;
 uniform sampler2D feed;
 uniform float cameraMode,reading,side,power;
+uniform float airLevel,leaking;
 uniform float remaining,capacity,cooldown,signalTime;
 uniform vec4 rimLight;
 float line(vec2 p,vec2 a,vec2 b){
@@ -43,7 +44,24 @@ vec3 instrument(vec2 p,vec2 q,float edge){
   // Recessed glass with a fine inner border and four framing marks.
   float border=1.-smoothstep(.008,.027,abs(edge-.936));
   col+=aqua*border*.32;
-  if(capacity>0.){
+  if(side<0. && leaking>.5){
+    vec3 amber=leaking>1.5?aqua:vec3(1.,.64,.25);
+    vec2 d=abs(p-vec2(0.,-.34))-vec2(.72,.11);
+    float frame=1.-smoothstep(.012,.04,abs(max(d.x,d.y)));
+    float fill=(1.-smoothstep(-.05,-.025,max(d.x,d.y)))*step(p.x,1.44*airLevel-.72);
+    col+=amber*max(frame,fill);
+    if(leaking>1.5){
+      col+=aqua*line(p,vec2(0.,.61),vec2(0.,.17));
+      col+=aqua*line(vec2(abs(p.x),p.y),vec2(.16,.33),vec2(0.,.17));
+    }else if(leaking>.9){
+      col+=amber*line(p,vec2(-.38,.32),vec2(-.09,.32));
+      col+=amber*line(p,vec2(-.09,.32),vec2(.01,.15));
+      col+=amber*line(p,vec2(.07,.46),vec2(.14,.30));
+      col+=amber*line(p,vec2(.14,.30),vec2(.39,.30));
+    }else{
+      col+=amber*line(p,vec2(-.39,.32),vec2(.39,.32));
+    }
+  }else if(capacity>0.){
     // The segmented reserve and cooldown line use the equipped tool's own scale.
     float unit=clamp((p.x+.77)/1.54,0.,.99999);
     float cell=unit*capacity;
@@ -179,7 +197,7 @@ export function createTablet(scene:Scene,palm:TransformNode,side:number){
       void main(){xy=position.xz/${half};gl_Position=worldViewProjection*vec4(position,1.);}`,
     fragmentSource:glass
   },{attributes:['position'],uniforms:['worldViewProjection','cameraMode','reading','side','power','rimLight',
-    'remaining','capacity','cooldown','signalTime'],samplers:['feed']});
+    'remaining','capacity','cooldown','signalTime','airLevel','leaking'],samplers:['feed']});
   screen.material=lcd;
   lcd.setFloat('side',side).setFloat('reading',0).setFloat('cameraMode',0);
   lcd.setFloat('power',0).setColor4('rimLight',unlit);

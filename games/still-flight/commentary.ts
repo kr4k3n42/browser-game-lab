@@ -1,4 +1,6 @@
 import type { GravityRisk } from './passage.ts';
+import { leakRate } from './supplies.ts';
+import type { TetherEvent } from './tether.ts';
 
 const gravityMessages={
   approach:'Gravity well ahead. We need to brake now.',
@@ -10,6 +12,12 @@ const gravityMessages={
 
 export type SuitHabits={active:boolean;paused:boolean;thrust:number;turn:number;speed:number;spin:number;distance:number;outwardSpeed:number;destroyed:number;allPlanetsDestroyed:boolean};
 const remarks={
+  linked:['Gravitational tether established. You may now pull yourself together. Literally.'],
+  rock:['You’ve retrieved a rock. I assume this was intentional.'],
+  spin:['Matching rotation. Your inner ear has submitted a formal complaint.'],
+  lost:['Tether out of range. Even gravity has commitment issues.'],
+  fast:['Please arrive in approximately the same number of pieces in which you departed.'],
+  unsafe:['Tether aborted. I can’t safely match that rotation.'],
   firing:[
     'That is eight photon shots. Was one of them carrying a question?',
     'Ammunition expenditure suggests you have mistaken navigation for a disagreement.',
@@ -54,15 +62,23 @@ export function createSuitCommentary(){
   leak.innerHTML='<div>SUIT COMPUTER · LIFE SUPPORT</div><p></p>';
   stack.append(leak);
   let oxygenState='';
-  function setOxygen(integrity:number,oxygen:number){
-    const state=integrity===100?'sealed':oxygen===0?'empty':oxygen<=25?'critical':'leak';
-    if(oxygenState===state)return;
-    oxygenState=state;
-    leak.hidden=state==='sealed';
+  let warningTime=0;
+  function setOxygen(integrity:number,oxygen:number,reserve:number,dt:number,running:boolean,spareAir:number,bloodOxygen:number){
+    const rate=leakRate(integrity);
+    const critical=oxygen<=25||(rate>0&&oxygen/rate<=60);
+    const state=oxygen===0?'empty':critical?'critical':integrity===100?'sealed':'leak';
+    if(state!==oxygenState){oxygenState=state;warningTime=9;}
+    if(running)warningTime=Math.max(0,warningTime-dt);
+    leak.hidden=state==='sealed'||(state==='leak'&&warningTime===0);
     document.body.classList.toggle('suit-leak',!leak.hidden);
-    const messages={sealed:'',leak:'Pressure is falling. Open Diagnostics and select Service suit to seal the leak and refill oxygen.',
-      critical:'Oxygen below 25%. Service the suit now.',empty:'Oxygen depleted. Emergency reserve engaged. Select Service suit.'};
-    leak.querySelector('p')!.textContent=messages[state];
+    if(leak.hidden)return;
+    const airSource=spareAir>0?'Use your spare air in Diagnostics.':'Connect an air bottle in the wreckage.';
+    const messages={leak:'Pressure is falling. Slowly. I thought you’d appreciate the distinction. Check the seam in Diagnostics. '+airSource,
+      critical:'Oxygen '+Math.ceil(oxygen)+'% · '+(integrity<100?Math.ceil(oxygen/leakRate(integrity))+' s to reserve. ':'Seal holds. ')+airSource,
+      empty:'Tank empty. In-suit air '+Math.ceil(reserve)+' s · Blood O₂ '+Math.ceil(bloodOxygen)+'%. '+airSource};
+    const copy=leak.querySelector('p')!;
+    const line=messages[state as keyof typeof messages];
+    if(copy.textContent!==line)copy.textContent=line;
   }
   let risk:GravityRisk='clear';
   function setGravity(next:GravityRisk){
@@ -83,14 +99,27 @@ export function createSuitCommentary(){
   let clock=0,lastRemark=-12,shotTimes:number[]=[],destructionTimes:number[]=[],previousDestroyed=0,throttleTime=0,spinTime=0,visibleTime=0,current='',typed=0,emptySkySeen=false;
   const pending=new Map<Habit,number>();
   const lastCategory=new Map<Habit,number>(),indices=new Map<Habit,number>();
-  function speak(category:Habit){
-    if(!panel.hidden||clock-lastRemark<12||clock-(lastCategory.get(category)??-Infinity)<60)return false;
+  function speak(category:Habit,priority=false){
+    if(!priority&&(!panel.hidden||clock-lastRemark<12))return false;
+    if(clock-(lastCategory.get(category)??-Infinity)<(priority?8:60))return false;
     const list=remarks[category],index=indices.get(category)??0;current=list[index%list.length];indices.set(category,index+1);
     lastCategory.set(category,clock);lastRemark=clock;typed=visibleTime=0;panel.hidden=false;panel.style.opacity='1';accessible.textContent=current;text.textContent='';return true;
   }
   function reset(){setGravity('clear');clock=0;lastRemark=-12;shotTimes=[];destructionTimes=[];previousDestroyed=0;throttleTime=spinTime=visibleTime=typed=0;current='';panel.hidden=true;accessible.textContent='';text.textContent='';lastCategory.clear();pending.clear();emptySkySeen=false;}
   function queue(category:Habit){if(!pending.has(category))pending.set(category,clock);}
-  return {reset,setGravity,setOxygen,recordShot:()=>{shotTimes.push(clock);},update:(dt:number,state:SuitHabits)=>{
+  function tetherRemark(event:TetherEvent){
+    if(risk!=='clear'||!leak.hidden)return;
+    if(event==='lost'||event==='unsafe'||event==='fast'){
+      pending.clear();
+      speak(event,true);
+    }else if(event==='linked'){
+      if(!lastCategory.has(event))speak(event);
+    }else if(clock-lastRemark>4){
+      // A delayed quip can refer to a contact the pilot has already released.
+      speak(event,true);
+    }
+  }
+  return {reset,setGravity,setOxygen,tetherRemark,recordShot:()=>{shotTimes.push(clock);},update:(dt:number,state:SuitHabits)=>{
     if(!state.active||state.paused)return;
     clock+=dt;
     if(risk!=='clear'){

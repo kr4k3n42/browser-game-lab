@@ -1,50 +1,7 @@
 import { Scene, ShaderMaterial, TransformNode, type RawTexture, type Vector3 } from '@babylonjs/core';
 import { Part, alloy, ceramic, graphite, ivory, red, rubber, seam } from './hardware.ts';
 
-function visorFinish(scene:Scene,atlas:RawTexture,sun:Vector3) {
-  const glass=new ShaderMaterial('opaque gold mirror',scene,{
-    vertexSource:`
-      precision highp float;
-      attribute vec3 position,normal;
-      uniform mat4 worldViewProjection,world;
-      uniform vec3 cameraPosition;
-      varying vec3 eye,n,p;
-      void main(){
-        gl_Position=worldViewProjection*vec4(position,1.);
-        eye=cameraPosition-(world*vec4(position,1.)).xyz;
-        n=mat3(world)*normal;
-        p=position;
-      }`,
-    fragmentSource:`
-      precision highp float;
-      varying vec3 eye,n,p;
-      uniform sampler2D atlas;
-      uniform vec3 sun;
-      void main(){
-        vec3 N=normalize(n),V=normalize(eye);
-        vec3 R=reflect(-V,N);
-        float horizon=dot(R,normalize(vec3(.42,1.,.25)))+.29;
-        float limb=abs(horizon);
-        vec2 coord=R.xy*.47+R.z*vec2(.23,.32);
-        vec3 clouds=texture2D(atlas,coord).rgb;
-        vec3 dark=vec3(.102,.049,.015);
-        vec3 honey=vec3(1.,.602,.178);
-        vec3 c=mix(dark,honey,.158+.15*clouds.r+.18*R.y);
-        c+=honey*(.13+.57*clouds.b)*step(horizon,0.);
-        c+=vec3(1.,.54,.16)*(.62*exp(-limb*5.)+.88*exp(-limb*74.));
-        vec3 delta=R-sun;
-        float d=length(delta);
-        vec2 axes=mat2(.82,-.57,.57,.82)*vec2(dot(delta,normalize(vec3(sun.z,0.,-sun.x))),delta.y-.56*delta.z);
-        float rays=exp(-min(abs(axes.x),abs(axes.y))*73.)*exp(-3.*d);
-        c+=vec3(1.,.79,.52)*(1.14*exp(-3.82*d)+1.5*exp(-21.*d)+2.2*rays);
-        float rim=pow(1.-max(0.,dot(N,V)),2.);
-        c+=vec3(1.,.62,.21)*rim;
-        c+=.04*(texture2D(atlas,p.xy*4.).a-.5);
-        gl_FragColor=vec4(c,1.);
-      }`
-  },{attributes:['position','normal'],uniforms:['worldViewProjection','world','cameraPosition','sun'],samplers:['atlas']});
-  return glass.setVector3('sun',sun).setTexture('atlas',atlas);
-}
+import { coating } from './paint.ts';
 
 export function makeHelmet(scene:Scene,suit:TransformNode,finish:ShaderMaterial,atlas:RawTexture,sun:Vector3) {
   const hat=new Part(scene,finish);
@@ -81,7 +38,7 @@ export function makeHelmet(scene:Scene,suit:TransformNode,finish:ShaderMaterial,
   hat.panel([.079,.051,.011],[0,-.02,-.19],red);
   hat.panel([.046,.006,.004],[0,-.033,-.196],seam);
   hat.join(suit,'helmet and alignment stripe');
-  const glass=new Part(scene,visorFinish(scene,atlas,sun));
+  const glass=new Part(scene,coating(scene,atlas,sun,'visor'));
   glass.shell([[-.121,.094,.084,.119],[-.111,.144,.15,.104],[-.078,.196,.19,.1],
     [-.026,.241,.211,.096],[.014,.25,.206,.095],[.048,.237,.184,.094],
     [.068,.209,.166,.088],[.082,.165,.121,.087],[.086,.102,.1,.084]],ivory,.93,64);

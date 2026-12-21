@@ -1,3 +1,4 @@
+import { brushGLSL, cosmosGLSL } from './illustration.ts';
 import { Constants, Mesh, MeshBuilder, RawTexture, Scene, ShaderMaterial, TransformNode, Vector2, Vector3, VertexData } from '@babylonjs/core';
 import type { Region } from './passage.ts';
 import { noiseGLSL } from './surface.ts';
@@ -19,6 +20,8 @@ varying vec3 ray;
 uniform vec3 sun;
 uniform float district,epoch;
 ${noiseGLSL}
+${brushGLSL}
+${cosmosGLSL}
 void main(){
   vec3 d = normalize(ray);
   if(district>2.5){
@@ -48,29 +51,14 @@ void main(){
   }
   vec3 solar=d;
   if(district>.5)d=district<1.5?d.yzx*vec3(-1.,1.,1.):d.zxy*vec3(1.,-1.,1.);
-  vec3 f = field(d * .68);
-  vec3 p = d + f * .11;
-  vec3 n = field(p * 1.7);
-  vec3 detail = field(p * 5. + n * .07);
-  float altitude = dot(d, normalize(vec3(-.39, 1., -.12))) + .09*f.r + .055*n.g;
-  float bed = exp(-abs(altitude) * 5.);
-  float spine = exp(-abs(altitude + .032*detail.g) * 21.);
-  float dust = smoothstep(-.34, .42, .55*f.g + n.b + .55*detail.r);
-  float folds = smoothstep(-.4, .38, f.r + n.r*.8 + detail.g*.45);
-  vec3 cloud = mix(vec3(.046,.137,.205), vec3(.27,.163,.145), smoothstep(-.24,.53,f.b + d.x*.32));
-  vec3 sky = vec3(.006,.013,.032) + vec3(.009,.019,.031)*(f.r+.52);
-  sky += cloud*(bed*(.13+.65*folds) + spine*(.22+.68*folds))*(1.-.86*dust);
-  sky += vec3(.08,.18,.24) * pow(max(0., .5+n.g+detail.b*.52), 3.) * bed * .38;
+  vec3 sky=interstellarDust(d);
   if(district>.5){
-    float veil=.5+.5*sin(d.x*9.+d.y*3.+f.b*3.);
+    float veil=.5+.5*sin(d.x*9.+d.y*3.+field(d*.76).b*3.);
     float cloudlight=.014+.035*veil+length(sky)*1.68;
     sky=district<1.5?vec3(.16,.61,.84)*cloudlight+vec3(.034,.008,.075)*veil:
       vec3(1.,.295,.114)*cloudlight+vec3(.055,.004,.014)*veil;
   }
-  float r = length(solar-sun);
-  sky += vec3(1.,.69,.4) * (.31*exp(-9.*r) + .68*exp(-44.*r) + .72*exp(-135.*r));
-  sky += vec3(1.,.99,.88)*(1. - smoothstep(.0065,.008,r));
-  gl_FragColor = vec4(sky,1.);
+  gl_FragColor = vec4(sky+starLight(solar),1.);
 }`;
 
 const starVertex = `
@@ -111,6 +99,7 @@ export function createSky(scene: Scene, sun: Vector3, atlas: RawTexture, compact
   });
   nebula.backFaceCulling = false;
   nebula.setVector3('sun',sun).setTexture('atlas',atlas);
+  sky.alwaysSelectAsActiveMesh=true;
   sky.material = nebula;
   sky.isPickable = false;
 
@@ -140,6 +129,7 @@ export function createSky(scene: Scene, sun: Vector3, atlas: RawTexture, compact
   const data=new VertexData();
   Object.assign(data,{positions,indices,uvs,colors});
   data.applyToMesh(stars);
+  stars.alwaysSelectAsActiveMesh=true;
   stars.parent=shell;
   stars.isPickable=false;
   const lights = new ShaderMaterial('starlight',scene,{vertexSource:starVertex,fragmentSource:starFragment},{

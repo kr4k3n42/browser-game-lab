@@ -79,6 +79,7 @@ export function surfaceGap(local:Vector3,index:number,radius:number){
 export const hardImpactSpeed=2;
 export class SuitIntegrity {
   percent=100;
+  cracked=false;
   private time=0;
   private contacts=new WeakMap<object,{until:number,loss:number}>();
   advance(dt:number){this.time+=dt;}
@@ -92,6 +93,8 @@ export class SuitIntegrity {
       this.percent=Math.max(0,this.percent-Math.max(0,loss-prior.loss));
       prior.loss=Math.max(prior.loss,loss);
     }else{
+      // A strike can weaken the glass or break already weakened glass.
+      if(this.percent<=50)this.cracked=true;
       this.contacts.set(target,{until:this.time+.3,loss});
       this.percent=Math.max(0,this.percent-loss);
     }

@@ -119,6 +119,7 @@ export function createLaunchFeedback(scene:Scene,camera:FreeCamera,compact:boole
       speed.textContent=magnitude.toFixed(1)+' m/s';
       ratio.textContent=(magnitude/cruise).toFixed(1)+'× SUIT MAX';
     }
+    return reduced.matches?0:kick;
   }
   return {launch,update,reset,enableAudio};
 }

@@ -2,13 +2,15 @@
 import assert from 'node:assert/strict';
 import { Color4, FreeCamera, Matrix, MeshBuilder, NullEngine, Quaternion, Ray, Scene, TransformNode, Vector3 } from '@babylonjs/core';
 import { createNoiseAtlas } from './surface.ts';
+import { driftCargo, wakeDrift } from './drift.ts';
+import { createLocker, createHullFragment } from './salvage.ts';
 import { createSky } from './sky.ts';
 import { createAstronautBody, maxLookDown, pilotEyeOffset } from './body.ts';
 import { createInspectionScene } from './inspection.ts';
 import { createCrossroads } from './crossroads.ts';
 import { attraction, entrance, exits, systems, suitAcceleration, balanceRadius, gravityRisk, stabilize } from './passage.ts';
 import { createReflections, placeMirrorCamera, halfWidth, halfDepth } from './reflections.ts';
-import { rimRadius, deckTop, deckHeight, artifactContact, launchPositions } from './collision.ts';
+import { rimRadius, deckTop, deckHeight, artifactContact, pilotStart, launchPositions } from './collision.ts';
 import { createGlove } from './gloves.ts';
 import { createFinish, createStation } from './hardware.ts';
 import { createPlanetSystem, updatePlanetRotation } from './planets.ts';
@@ -18,7 +20,7 @@ for (const compact of [false,true]) {
   const engine=new NullEngine();
   const scene=new Scene(engine);
   new FreeCamera('eyes',Vector3.Zero(),scene);
-  const sun=new Vector3(-.54,.82,-.16).normalize();
+  const sun=new Vector3(.54,.438,1).normalize();
   const atlas=createNoiseAtlas(scene,compact);
   assert.equal(atlas.getSize().width,compact?256:512);
   const sky=createSky(scene,sun,atlas,compact);
@@ -163,6 +165,7 @@ for (const compact of [false,true]) {
   assert.equal(scene.activeCamera.name,'eyes');
   for(const mesh of display.meshes){
     assert.ok(mesh.getVerticesData('position').every(Number.isFinite),mesh.name);
+    assert.ok(mesh.getVerticesData('normal')?.every(Number.isFinite)??true,mesh.name);
     assert.ok(mesh.getWorldMatrix().asArray().every(Number.isFinite),mesh.name);
   }
   const eyes=scene.activeCamera;
@@ -266,9 +269,35 @@ for (const compact of [false,true]) {
   effects.reset();
   assert.equal(live(),0);
   assert.equal(scene.meshes.length,baseline);
+  const wreckage=[createHullFragment(scene,finish),createLocker(scene,finish,false),createLocker(scene,finish,true)];
+  for(const piece of wreckage){
+    const offset=piece.root.position.subtract(pilotStart());
+    assert.ok(Math.hypot(offset.x,offset.y)>piece.radius+1,'Opening lane obstructed');
+    if(piece.root.metadata?.stock){
+      assert.ok(offset.length()>14,'Locker is already identified at wake-up');
+      assert.ok(piece.root.metadata.patch.isEnabled());
+    }
+  }
   for(const mesh of scene.meshes) {
     assert.ok(mesh.getVerticesData('position').every(Number.isFinite),mesh.name);
+    assert.ok(mesh.getVerticesData('normal')?.every(Number.isFinite)??true,mesh.name);
   }
+  // The opening uses normal drift and spin, even before suit activation.
+  const idle=wakeDrift(wreckage);
+  const locker=wreckage[1],dock=locker.root.position.clone();
+  const speed=locker.velocity.length(),rotation=locker.orientation.clone();
+  for(let i=0;i<60;i++)idle(1/60);
+  assert.ok(Vector3.Distance(dock.add(locker.velocity),locker.root.position)<1e-6);
+  assert.ok(!locker.orientation.equals(rotation));
+  // A long unattended opening must leave the supplies close to the pilot.
+  for(let i=0;i<60*60*5;i++){
+    idle(1/60);
+    assert.ok(Vector3.Distance(dock,locker.root.position)<1.5);
+  }
+  const last=locker.root.position.clone(),incoming=locker.velocity.clone();
+  driftCargo(wreckage,1/60);
+  assert.ok(Math.abs(locker.velocity.length()-speed)<1e-8);
+  assert.ok(Vector3.Distance(last.add(incoming.scale(1/60)),locker.root.position)<1e-6);
   const network=createCrossroads(scene,sky,atlas,sun,compact,finish);
   const {transit,planets,portals}=network;
   const pilot={position:Vector3.Zero(),velocity:Vector3.Zero()};

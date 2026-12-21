@@ -22,7 +22,7 @@ export function createPlanetSystem(scene:Scene,original:Mesh,atlas:RawTexture,su
     {name:'Ochre',radius:37,position:new Vector3(-64,8,-162),colors:['#702a24','#c96432','#e7ac66'],style:'crater',ring:false}
   ]:[
     {name:'Pelagic',radius:50,position:original.position.clone(),colors:['#063465','#12839a','#cad8de'],style:'ocean',ring:false},
-    {name:'Cinder',radius:12,position:new Vector3(-69,-9,105),colors:['#512f27','#ae6540','#dba872'],style:'crater',ring:false},
+    {name:'Cinder',radius:12,position:new Vector3(-48,-13,105),colors:['#512f27','#ae6540','#dba872'],style:'crater',ring:false},
     {name:'Aurora',radius:32,position:new Vector3(-99,60,224),colors:['#533843','#cc8a58','#ffdfb5'],style:'bands',ring:true},
     {name:'Frost',radius:20,position:new Vector3(275,41,-150),colors:['#486c87','#aacdd9','#e7f4ef'],style:'ice',ring:true},
     {name:'Vesper',radius:65,position:new Vector3(-405,85,-236),colors:['#584d76','#927a9d','#d4b7ae'],style:'bands',ring:false}

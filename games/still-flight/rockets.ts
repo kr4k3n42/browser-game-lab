@@ -1,22 +1,16 @@
-import { Scene, FreeCamera, TransformNode, Mesh, MeshBuilder, Vector3, Quaternion, StandardMaterial, Color3, Ray } from '@babylonjs/core';
+import { Scene, FreeCamera, TransformNode, Mesh, MeshBuilder, Vector3, Quaternion, StandardMaterial, Color3, Ray, type ShaderMaterial } from '@babylonjs/core';
 import { createFlightEffects, mineralColors } from './effects.ts';
 import type { PlanetTarget } from './planets';
-import { PhotonBlaster, type SuitSupplies } from './supplies.ts';
+import { PhotonBlaster } from './supplies.ts';
 export type FragmentBody={root:TransformNode;mass:number;radius:number;velocity:Vector3;spin:Vector3;orientation:Quaternion;visited:boolean};
 
-export function addWristRockets(scene:Scene,camera:FreeCamera,emitters:TransformNode[],planets:PlanetTarget[],effects:ReturnType<typeof createFlightEffects>,canFire:()=>boolean,supplies:SuitSupplies,onFragment:(fragment:FragmentBody)=>void,onLaunch:(direction:Vector3)=>Vector3,getBodies:()=>FragmentBody[]=()=>[],onDestroy:(body:FragmentBody)=>void=body=>body.root.setEnabled(false),onPlatformImpulse:(body:FragmentBody,impulse:Vector3)=>void=(body,impulse)=>body.velocity.addInPlace(impulse.scale(1/body.mass))){
+export function addWristRockets(scene:Scene,camera:FreeCamera,emitters:TransformNode[],planets:PlanetTarget[],effects:ReturnType<typeof createFlightEffects>,minerals:ShaderMaterial,canFire:()=>boolean,onFragment:(fragment:FragmentBody)=>void,onLaunch:(direction:Vector3)=>Vector3,getBodies:()=>FragmentBody[]=()=>[],onDestroy:(body:FragmentBody)=>void=body=>body.root.setEnabled(false),onPlatformImpulse:(body:FragmentBody,impulse:Vector3)=>void=(body,impulse)=>body.velocity.addInPlace(impulse.scale(1/body.mass))){
   const material=(name:string,color:string,emissive=false)=>{
     const m=new StandardMaterial(name,scene);m.diffuseColor=Color3.FromHexString(color);m.specularColor=new Color3(.08,.08,.08);
     if(emissive){m.disableLighting=true;m.emissiveColor=m.diffuseColor;}return m;
   };
   const shell=material('photon core','#c0ffff',true);
   const flame=material('photon trail','#61dddd',true);
-  const rocks=planets.map(p=>{
-    const rock=material(p.mesh.name+' minerals','#536172');
-    rock.diffuseColor=mineralColors[p.mesh.name]??rock.diffuseColor;
-    rock.emissiveColor=rock.diffuseColor.scale(.13);
-    return rock;
-  });
   const shots:{mesh:TransformNode;glow:Mesh;exhaust:Mesh;velocity:Vector3;direction:Vector3;motorTime:number;age:number}[]=[];
   const fragments:FragmentBody[]=[];
   let noticeTime=0;
@@ -46,11 +40,14 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,emitters:Transform
     planet.setEnabled(false);
     notify(mobile?'DEBRIS FIELD · HOLD GRAB TO GRIP':'DEBRIS FIELD · HOLD SPACE TO GRIP · ENTER TO ANCHOR');
     effects.impact(planet.position,target.radius);
-    const rock=rocks[planets.indexOf(target)];
+    const rock=mineralColors[planet.name]??Color3.FromHexString('#536172');
     for(let i=0;i<32;i++){
       const y=1-2*(i+.5)/32,angle=i*2.399963,r=Math.sqrt(1-y*y),direction=new Vector3(Math.cos(angle)*r,y,Math.sin(angle)*r);
       const chunk=MeshBuilder.CreatePolyhedron('planet debris',{type:1,size:.35+Math.random()*1.3},scene);
-      chunk.position=planet.position.add(direction.scale(target.radius*(.7+Math.random()*.25)));chunk.material=rock;chunk.isPickable=false;
+      chunk.position=planet.position.add(direction.scale(target.radius*(.7+Math.random()*.25)));chunk.material=minerals;chunk.isPickable=false;
+      const pigment=new Float32Array(chunk.getTotalVertices()*4);
+      for(let i=0;i<pigment.length;i+=4)pigment.set([rock.r,rock.g,rock.b,.21],i);
+      chunk.setVerticesData('color',pigment);
       const radius=chunk.getBoundingInfo().boundingSphere.radius;
       const fragment:FragmentBody={root:chunk,radius,mass:Math.round(90+radius**3*120),velocity:direction.scale(.4+Math.random()*1.2),spin:new Vector3(Math.random()*.08,Math.random()*.08,Math.random()*.08),orientation:Quaternion.Identity(),visited:true};
       fragments.push(fragment);onFragment(fragment);
@@ -58,7 +55,7 @@ export function addWristRockets(scene:Scene,camera:FreeCamera,emitters:Transform
   }
   function launch(side:number){
     if(!canFire())return;
-    const blocked=blasters[side].fire(supplies);
+    const blocked=blasters[side].fire();
     if(blocked){if(blocked!=='Cycling')notify((side===0?'LEFT':'RIGHT')+' · '+blocked);return;}
     buttons[side].classList.add('pressed');
     const origin=emitters[side].computeWorldMatrix(true).getTranslation();

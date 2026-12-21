@@ -208,6 +208,44 @@ kbd.pressed{background:#91e9df;color:#06131a;box-shadow:0 0 16px #91e9df55}
 .keyboard-footer .blaster-key::after{content:'';position:absolute;bottom:5px;left:50%;transform:translateX(-50%);width:8px;height:2px;border-radius:2px;background:currentColor}
 @media(max-width:700px){.keyboard-footer .right-keys .blaster-key{left:calc(50% - 80px);bottom:32px}}
 .space-key.ready:not(.pressed){border-color:#9ffce0;box-shadow:0 0 10px #7fead957}
+.right-keys #tether-key{
+  position:absolute;bottom:42px;left:calc(50% - 72px);width:42px;height:36px;
+  padding:0;border-radius:8px;font:600 13px monospace;
+  pointer-events:auto;touch-action:none;user-select:none;
+}
+@media(max-width:700px){
+  .right-keys #tether-key{bottom:32px;left:calc(50% - 48px);width:28px;height:28px;font-size:11px}
+}
+.right-keys #tether-key,#mobile-controls #tether-key{
+  border:1px solid #62c7ff;color:#83ddff;background:#041925bf;
+}
+.right-keys #tether-key:hover{
+  box-shadow:0 0 12px #36b9ff75,inset 0 0 9px #33baff50;color:#ddf8ff;
+}
+.right-keys #tether-key.available,#mobile-controls #tether-key.available{
+  border-color:#9de8bb;background:#81cda2;color:#082219;box-shadow:0 0 10px #67b88e60;text-shadow:none;
+}
+.right-keys #tether-key.pressed,#mobile-controls #tether-key.pressed{
+  background:#80ddff;color:#031827;box-shadow:0 0 13px #64cdff88;text-shadow:none;
+}
+#tether-target{
+  position:fixed;pointer-events:none;width:34px;height:34px;transform:translate(-50%,-50%);
+  color:#77deff;filter:drop-shadow(0 1px 2px #00101e) drop-shadow(0 0 4px #008dce88);
+}
+#tether-target::before{
+  position:absolute;content:"";inset:0;border:2px solid currentColor;border-radius:5px;
+  mask:linear-gradient(to right,#000 28%,transparent 28% 72%,#000 72%),
+       linear-gradient(to bottom,#000 28%,transparent 28% 72%,#000 72%);
+  mask-composite:intersect;
+}
+#tether-target[data-state=linked]::after,#tether-target[data-state=ready]::after{
+  position:absolute;content:"";inset:14px;border-radius:50%;background:currentColor;
+}
+#tether-target[data-state=ready]{color:#7affc6;filter:drop-shadow(0 0 4px #31c991)}
+#tether-target span{
+  position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);
+  white-space:nowrap;font:600 11px/1.3 monospace;text-shadow:0 1px 3px #020817;
+}
 #action-name[data-tone=caution]{color:#efc27d;text-shadow:0 1px 4px #000}
 #action-name[data-tone=impact]{color:#ff9789;text-shadow:0 1px 4px #000}
 #mobile-controls #action-name{position:static;height:auto;margin-bottom:4px;font:600 11px monospace;letter-spacing:.08em}
@@ -322,7 +360,7 @@ body:not(.mobile-flight):has(#motion-readout:not([hidden])) #rocket-status {top:
 }
 .mobile-flight #inspect span{display:none}
 @media(max-width:620px){body:not(.mobile-flight) #inspect{right:12px;font-size:9px;padding:8px 5px}}
-body.inspecting>:not(#inspection,#flight,#rotate-phone){display:none!important}
+body.inspecting>:not(#inspection,#flight,#rotate-phone,#hypoxia){display:none!important}
 body.inspecting canvas{cursor:grab;outline:none}
 body.inspecting canvas:active{cursor:grabbing}
 #inspection{
@@ -456,9 +494,9 @@ body:not(.mobile-flight)>aside,
 #engage{
   position:absolute;inset:0;width:100%;height:100%;padding:0 4px;
   visibility:visible;pointer-events:auto;z-index:9;
-  border:1px solid #b9fff2;border-radius:8px;
-  color:#03191c;background:#9aefdc;
-  box-shadow:0 0 16px #68ecd23d;
+  border:1px solid #ff8b74;border-radius:8px;
+  color:#fff9f3;background:#862117;
+  box-shadow:0 0 14px #d321085c;
   font:700 clamp(10px,1.45vw,13px)/1.1 monospace;letter-spacing:.045em;
   text-transform:uppercase;touch-action:manipulation;
 }
@@ -466,15 +504,20 @@ body:not(.mobile-flight)>aside,
   position:fixed;inset:auto auto max(24px,env(safe-area-inset-bottom)) 50%;
   transform:translateX(-50%);width:min(250px,62vw);height:44px;font-size:12px;
 }
-#engage:hover{background:#c0fff1}
+#engage:hover{border-color:#ffcfbf}
 #engage:focus-visible{outline:2px solid white;outline-offset:7px}
-#engage:active{background:#68c9bd;box-shadow:0 0 12px #68ecd2aa}
+#engage:active{animation:none;background:#781b10}
 body.running #engage{display:none}
 /* Keep the alarm and computer online while flight systems await a response.
    On mobile the fire and reset buttons are already inside the control panel. */
 body:not(.running)>:is(aside,#mobile-controls,#tutorial-controls,#drift-instrument,#motion-readout,#edge-navigation),
 body:not(.running) #helmet>.cross{visibility:hidden}
 @media(prefers-reduced-motion:no-preference){
+  body:not(.running) #engage:not(:active){animation:engage-alarm .96s ease-in-out infinite}
+  @keyframes engage-alarm{
+    0%,100%{background-color:#b72b17;box-shadow:0 0 18px #e3371db3}
+    50%{background-color:#661912;box-shadow:0 0 5px #d3210838}
+  }
   /* Tie the stagger to the first acknowledgement, never to a practice reset. */
   body:has(>#helmet[data-wake="awake"])>:is(#drift-instrument,#motion-readout),
   #helmet[data-wake="awake"]>.cross{animation:hud-online .75s ease-out backwards}
@@ -567,6 +610,32 @@ body:not(.running) .tutorial-copy{min-height:3.2em}
 .service-feedback{font:11px monospace;color:#b5fce6}
 .service-feedback:empty{display:none}
 #oxygen-alert{--signal:#ffa088}
+.known-locker .beacon-name,.known-locker .beacon-chevron{color:#e3c598}
+#salvage-console [data-pack]{display:block;margin-top:6px;color:#9dd2cc;font:10px monospace}
+#inspection [data-spare-air]:not([hidden]),#inspection [data-spare-cell]:not([hidden]){border-color:#629591}
+#inspection :is([data-spare-air],[data-spare-cell]):disabled{opacity:.58}
+#salvage-console{
+  position:fixed;left:max(5vw,env(safe-area-inset-left));bottom:24%;z-index:8;
+  width:min(265px,39vw);padding:12px 14px;border:1px solid #689a9a;border-radius:9px;
+  background:#071019ec;color:#c3dedb;font:12px/1.4 system-ui;
+}
+#salvage-console header{font:600 10px monospace;letter-spacing:.1em;color:#9dd2cc}
+#salvage-console p{margin:6px 0 9px}
+.locker-actions{display:grid;gap:4px}
+.locker-actions button,#inspection [data-charge]{
+  border:1px solid #629591;border-radius:4px;background:#132929;color:#c6eee4;
+  padding:6px;font:600 11px/1.2 monospace;
+}
+.locker-actions button[aria-pressed=true]{background:#9be6d3;color:#102321}
+.locker-actions button:disabled,#inspection [data-charge]:disabled{opacity:.58}
+#recovery-restart{position:fixed;z-index:25;top:57%;left:50%;transform:translateX(-50%);width:auto;border-radius:6px}
+.reserve-exhausted #suit-message-stack,.reserve-exhausted #salvage-console{display:none}
+body.reserve-exhausted #inspect{display:none}
+@media(max-height:540px){
+  #salvage-console{left:4%;bottom:22%;padding:7px;width:min(215px,34vw)}
+  #salvage-console p{font-size:10px;margin:3px 0}
+  .locker-actions button{padding:4px}
+}
 .suit-leak #suit-message-stack #flight-tutorial,.suit-leak #suit-message-stack #suit-commentary{display:none}
 body.suit-leak #suit-message-stack{opacity:1}
 @media(max-height:570px),(max-width:660px){
@@ -576,7 +645,40 @@ body.suit-leak #suit-message-stack{opacity:1}
   .service-feedback{font-size:9px}
 }
 
-
-
-
-
+/* Ice and fractures stay on the glass underneath the reticle. */
+#visor-ice,#visor-light{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#visor-ice[hidden],#visor-light[hidden]{display:none}
+body:not(.gravity-warning) #helmet:is([data-air=low],[data-air=critical]):not(.hard-impact,.collision-warning)::after{
+  --light:#ecaa40ac;
+  box-shadow:inset 0 0 clamp(35px,10vmin,105px) 2.5vmin var(--light);
+  animation:collision-caution 2.1s ease-in-out infinite;
+}
+body:not(.gravity-warning) #helmet[data-air=critical]:not(.hard-impact,.collision-warning)::after{
+  --light:#d61500d9;
+  animation:gravity-pulse 1.35s ease-in-out infinite;
+}
+@media(prefers-reduced-motion:reduce){
+  body:not(.gravity-warning) #helmet:is([data-air=low],[data-air=critical]):not(.hard-impact,.collision-warning)::after{
+    animation:none;opacity:.65
+  }
+}
+.supply-readings{flex-wrap:wrap;justify-content:center}
+.supply-readings [data-blood].low,#inspection[data-air=critical] :is([data-oxygen],.diag-health){color:#ff8878}
+#inspection[data-visor=cracked] [data-part=visor]{--accent:#ff8878}
+#inspection[data-visor=affected] [data-part=visor]{--accent:#efc27d}
+/* Preserve access to emergency service, Diagnostics and the air countdown. */
+#hypoxia{position:fixed;inset:0;opacity:0;pointer-events:none;z-index:7}
+#game-title{z-index:6}
+#inspect{z-index:8}
+body.reserve-exhausted #hypoxia{
+  z-index:20;opacity:1!important;background:black!important;pointer-events:auto;
+}
+#hypoxia>div{display:none}
+body.reserve-exhausted #hypoxia>div{
+  display:block;position:absolute;left:50%;bottom:50%;transform:translateX(-50%);text-align:center;
+  color:#c4d0d6;text-transform:uppercase;font:12px ui-monospace,monospace;letter-spacing:.23em;white-space:nowrap;
+}
+#hypoxia span{display:block;margin-top:12px;color:#90a1af;text-transform:none;letter-spacing:normal;font:12px system-ui}
+body.reserve-exhausted>:not(#hypoxia,#recovery-restart,#rotate-phone){visibility:hidden}
+#recovery-restart[hidden]{display:none}
+#recovery-restart{padding:10px 20px;font:600 12px ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
