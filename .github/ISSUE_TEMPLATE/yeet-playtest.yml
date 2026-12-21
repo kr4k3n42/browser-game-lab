@@ -1,0 +1,46 @@
+name: YEET! playtest
+description: Tell us about one toss, catch, or idea for the game.
+title: "[YEET!] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One observation per issue is enough. If something felt great, tell us what to keep.
+        Keep camera images, personal details and private links out of the report.
+  - type: dropdown
+    id: controls
+    attributes:
+      label: How did you play?
+      options:
+        - Webcam
+        - Touch
+        - Keyboard
+        - Mouse
+        - Could not start
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Device and browser
+      placeholder: Windows 11 and Chrome, iPhone and Safari, or another combination
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: What happened?
+      description: What did you try, what did you expect, and what did the game do?
+      placeholder: I saw green and closed my fist. The game said Too late. It happened twice in five tries.
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: What would you change or keep?
+      placeholder: A sound just before the green zone would help me time the catch.
+  - type: input
+    id: build
+    attributes:
+      label: Version or commit, if known
+      description: Leave this blank if you played the current web version.

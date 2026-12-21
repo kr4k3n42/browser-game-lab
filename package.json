@@ -6,6 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:yeet": "vite --open /games/yeet/",
+    "test:yeet": "node --test games/yeet/gestures.test.mjs games/yeet/rules.test.mjs",
+    "export:yeet": "node games/yeet/export.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

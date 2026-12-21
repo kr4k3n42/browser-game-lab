@@ -18,6 +18,8 @@ npm run dev
 
 Open the local URL shown by Vite, then choose **Afterglow** or **Perfect Pour** from the hub.
 
+For **YEET!**, [play in the browser](https://kr4k3n42.github.io/browser-game-lab/games/yeet/) or [report a playtest](https://github.com/kr4k3n42/browser-game-lab/issues/new?template=yeet-playtest.yml). Run `npm run dev:yeet` for live updates while editing. See the [game guide](games/yeet/README.md) for controls and collaboration.
+
 For Afterglow development and the handoff guide for Wyatt, see
 [`games/afterglow/README.md`](games/afterglow/README.md).
 
