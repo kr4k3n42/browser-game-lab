@@ -56,6 +56,12 @@
   <div id="status" class="outline" aria-live="polite"></div>
   <div id="meters" class="outline" hidden></div>
   <div id="charge" hidden><div id="fill"></div></div>
+  <div id="rail" hidden>
+    <div id="approach">Wait</div>
+    <div id="safePay"></div>
+    <div id="goldPay"></div>
+    <i id="cursor" aria-hidden="true"></i>
+  </div>
   <div id="prompt" class="box"></div>
 </div>
 <div id="camera" class="box" hidden>
@@ -71,7 +77,10 @@
   <div class="decisions">
     <div id="numbers" class="box"></div>
     <p id="stakes" class="outline"></p>
-    <div class="actions"><button id="again" class="box yellow big">One more</button><button id="bank" class="box big">Bank points</button></div>
+    <div class="actions">
+      <button id="again" class="box yellow big"><span id="againText">One more</span><kbd>Hold Space</kbd></button>
+      <button id="bank" class="box big"><span id="bankText">Bank points</span><kbd>B</kbd></button>
+    </div>
   </div>
 </section>
 <div id="notice" role="status" hidden></div>

@@ -144,3 +144,56 @@ h2,p{margin:0}
  #game[data-state="flight"] #status{top:73%;font-size:6.6vh}
 }
 @media(prefers-reduced-motion:reduce){button.box{transition:none}}
+
+/* The pointer, catch brackets and sound use the same two scoring edges. */
+#rail{
+ position:absolute;top:74%;left:50%;transform:translateX(-50%);
+ width:min(82vh,88vw,680px);height:min(7.4vh,64px);
+ display:grid;grid-template-columns:var(--green-at) calc(var(--gold-at) - var(--green-at)) 1fr;
+ font-size:min(4.6vh,6.1vw,40px);color:var(--ink);text-transform:uppercase;
+ background:var(--ink);border-radius:2px;box-shadow:0 0 0 4px var(--ink),0 5px 0 4px var(--ink);
+}
+#rail div{
+ display:flex;align-items:center;justify-content:center;white-space:nowrap;
+ box-shadow:inset 0 4px #ffffff55,inset 0 -5px #08143b38;
+ padding-bottom:.05em;
+}
+#approach{background:repeating-linear-gradient(-45deg,#2a3968 0 9px,#263461 9px 18px);color:var(--cream)}
+#safePay{background:var(--green);border-inline:4px solid var(--ink)}
+#goldPay{background:var(--gold)}
+#rail[data-phase=wait] :is(#safePay,#goldPay),
+#rail[data-phase=green] #goldPay,#rail[data-phase=gold] #safePay{filter:brightness(.78)}
+#rail[data-phase=green] #safePay,#rail[data-phase=gold] #goldPay{
+ box-shadow:inset 0 0 0 4px var(--cream),inset 0 -8px #08143b25;
+}
+#rail[data-phase=miss] div{background:#ff685b}
+#cursor{
+ position:absolute;bottom:calc(100% - 2px);transform:translateX(-50%);
+ width:min(6vh,10vw,52px);height:min(4vh,7vw,36px);background:var(--ink);
+ clip-path:polygon(0 0,100% 0,100% 16%,50% 100%,0 16%);
+}
+#cursor:before{content:'';position:absolute;inset:14% 15% 22%;background:var(--cream);clip-path:polygon(0 0,100% 0,50% 100%)}
+#game[data-state=flight] #status{top:83.3%;font-size:min(7vh,10vw,68px)}
+#game[data-state=flight] #prompt{
+ bottom:max(2.3%,env(safe-area-inset-bottom));padding:.32em .85em .47em;
+ width:max-content;max-width:92vw;font-size:min(2.2vh,4vw,22px);
+}
+#game[data-state=flight] #prompt:empty{display:none}
+.actions .big{flex-direction:column;gap:0}
+.actions kbd{display:none}
+#game[data-mode=keys] #again kbd,#game[data-mode=keys] #result[data-outcome=caught] #bank kbd{
+ display:inline;font:700 min(1.9vh,3.3vw,17px)/1.1 Space,sans-serif;letter-spacing:.06em;
+}
+#game[data-mode=keys] .actions .big{font-size:min(4vh,6vw,40px);padding-bottom:.1em}
+#game[data-mode=keys] #again{min-height:clamp(50px,9.3vh,85px)}
+#game[data-mode=keys] #bank{min-height:clamp(50px,9.3vh,85px)}
+@media(min-aspect-ratio:6/5){
+ #game[data-mode=hands] #rail{width:min(50vw,80vh,680px);font-size:min(4vh,3vw,40px)}
+ #game[data-mode=hands][data-state=flight] #prompt{max-width:51%}
+}
+@media(max-height:520px){
+ #game[data-state=flight] #prompt{display:none}
+ #game[data-state=flight] #status{top:86%}
+ #game[data-mode=keys] .actions .big{font-size:min(5.6vh,22px)}
+ #game[data-mode=keys] .actions kbd{font-size:10px}
+}

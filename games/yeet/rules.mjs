@@ -1,25 +1,56 @@
 export const clamp=(n,l=0,h=1)=>Math.max(l,Math.min(n,h));
 export const mult=n=>Math.min(n,10);
-// Flight time and height use ballistic motion. The camera follows the phone
-// so that even the highest toss stays inside the playfield.
-export function toss(power,round,hands=false){
+export const charge=milliseconds=>clamp(milliseconds/950);
+const earlyBuffer=.15;
+const greenShare=2/3;
+
+// Reserve one third of the rail for the approach. Green and gold share the
+// rest. The marker crosses both boundaries at the exact scoring times.
+export const greenEdge=1/3;
+export const goldEdge=greenEdge+(1-greenEdge)*greenShare;
+
+export function toss(power,round,hands=false,streak=0){
  const p=clamp(power);
  const duration=1.82+p*1.74;
  const height=9.81*duration*duration/8;
- const half=Math.max(.162,.326-.045*p-.021*(round-1))+(hands?.085:0);
- const bonusStart=half*.52;
- return {p,round,duration,height,half,bonusStart,rotations:Math.round(1+p*2),base:Math.round(height*10)*mult(round)};
+ const base=Math.round(height*10)*mult(round);
+ const bonus=Math.min(2+streak,5);
+ // The final 20% of the trajectory plays in slow motion. Easy first saves
+ // leave the risk to the player, with tighter timing on bigger bets.
+ const opens=duration*.8;
+ const window=Math.max(.66,1.5-.24*p-.075*(round-1))+(hands?.18:0);
+ const closes=opens+window;
+ const goldAt=opens+window*greenShare;
+ return {p,round,duration,height,opens,goldAt,closes,streak,bonus,base,gold:base*bonus,
+   rotations:Math.round(1+p*2)};
 }
+
 export function moment(flight,elapsed){
- const progress=elapsed/flight.duration;
- const delta=elapsed-flight.duration;
+ const {duration,opens,goldAt,closes,height,rotations}=flight;
+ const window=closes-opens;
+ const through=(elapsed-opens)/window;
+ // Move from launch and accelerate into the constant-speed scoring pass.
+ // Match the slopes at green so the player can anticipate the crossing.
+ const approach=clamp(elapsed/opens);
+ const speedRatio=opens*(1-greenEdge)/(greenEdge*window);
+ const cursor=elapsed<opens?greenEdge*(approach+approach**(2*speedRatio-1))/2
+   :clamp(greenEdge+(1-greenEdge)*through);
+ const progress=elapsed<opens?elapsed/duration:clamp((opens+(duration-opens)*through)/duration);
  const alt=4*progress*(1-progress);
- const fraction=clamp((flight.half-delta)/(2*flight.half));
- const hot=delta>=-flight.half-1e-8&&delta<=flight.half+1e-8;
- return {alt,progress,delta,hot,late:hot&&delta>=flight.bonusStart-1e-8,remaining:fraction,
-     theta:Math.PI*2*flight.rotations*progress,lift:Math.max(0,alt)*flight.height/16};
+ const hot=elapsed>=opens&&elapsed<=closes;
+ const late=hot&&elapsed>=goldAt;
+ const phase=elapsed>closes?'miss':late?'gold':hot?'green':'wait';
+ return {alt,progress,hot,late,phase,cursor,theta:Math.PI*2*rotations*progress,lift:Math.max(0,alt)*height/16};
 }
+
+// Only queue a press immediately ahead of green. A much earlier press
+// can be retried, but holding a key never catches automatically.
+export function catchTime(flight,elapsed){
+ if(elapsed<flight.opens-earlyBuffer)return null;
+ return Math.max(flight.opens,elapsed);
+}
+
 export function grade(flight,t){
- const {hot,late,delta}=moment(flight,t);
- return {caught:hot,late,delta,reason:hot?(late?'Close call!':'Caught!'):delta<0?'Too early!':'Too late!',points:hot?flight.base*(late?2:1):0};
+ const {hot,late}=moment(flight,t);
+ return {caught:hot,late,streak:late?flight.streak+1:0,points:hot?(late?flight.gold:flight.base):0};
 }
